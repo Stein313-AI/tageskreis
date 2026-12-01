@@ -45,7 +45,11 @@ p { margin: 0; }
   padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
 }
 .view { display: flex; flex-direction: column; gap: 2.25rem; }
-.head { display: flex; flex-direction: column; gap: 0.15rem; text-align: center; }
+.head { display: flex; flex-direction: column; gap: 0.15rem; text-align: center; position: relative; }
+/* Drei kleine Punkte in der Ecke: der feste Platz für Sicherung und Claude */
+.more { position: absolute; top: -0.9rem; right: -0.75rem; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; background: none; border: 0; padding: 0; color: var(--muted); opacity: 0.7; }
+.more svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }
+.sheet .head .more { display: none; }
 .eyebrow { font-size: 0.8rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 h1 { font-family: var(--display); font-weight: 400; font-size: 2.4rem; line-height: 1.05; margin: 0; }
 .soft { color: var(--muted); font-size: 0.9rem; }
@@ -115,7 +119,8 @@ textarea {
 .field { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0.7rem 1.1rem; text-align: center; }
 .time-row input[type="text"] { min-width: 0; width: 11rem; }
 .btn:disabled { opacity: 0.55; cursor: default; }
-.foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+/* Das Datum ist zugleich die Tür zu den früheren Tagen */
+.date-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; }
 
 /* Stimmung: fünf Punkte, gefüllt bis zur gewählten Stufe */
 .dots { display: flex; gap: 0.15rem; margin: 0.2rem 0 0 -0.55rem; }

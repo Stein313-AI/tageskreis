@@ -5,7 +5,7 @@
   "use strict";
 
   var KEY = "tageskreis.v1";
-  var VERSION = "10"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
+  var VERSION = "12"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
   var NS = "http://www.w3.org/2000/svg";
   var WD = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
   var MO = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -726,6 +726,7 @@
     var d = parseKey(todayKey);
     $("weekday").textContent = WD[d.getDay()];
     $("date").textContent = d.getDate() + ". " + MO[d.getMonth()];
+    $("date").setAttribute("aria-label", d.getDate() + ". " + MO[d.getMonth()] + ", frühere Tage ansehen");
     document.title = "Tageskreis";
 
     var three = $("three"), rest = $("rest"); three.textContent = ""; rest.textContent = "";
@@ -1567,6 +1568,7 @@
     $("carry-btn").addEventListener("click", openCarry);
     $("carry-keep").addEventListener("click", function () { decideCarry(true); });
     $("carry-drop").addEventListener("click", function () { decideCarry(false); });
+    $("open-more").addEventListener("click", function () { openSheet("sheet-more"); });
     $("open-settings").addEventListener("click", openSettings);
     $("open-ai").addEventListener("click", openAi);
     $("open-evening").addEventListener("click", function () {
@@ -1575,6 +1577,7 @@
       if (ev && ev.done) openDay(key, true); else openEvening(key);
     });
     $("open-days").addEventListener("click", openDays);
+    $("date").addEventListener("click", openDays);
     $("days-more").addEventListener("click", function () { daysShown += 30; renderDays(); });
     $("day-back").addEventListener("click", openDays);
     $("day-review-edit").addEventListener("click", function () { if (dayView) { returnDay = { key: dayView.key, review: dayView.review }; openEvening(dayView.key); } });
