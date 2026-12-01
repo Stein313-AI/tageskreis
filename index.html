@@ -50,6 +50,7 @@
 
     <p class="soft center" id="notice" role="status" aria-live="polite"></p>
     <div class="foot">
+      <button class="link-btn" id="open-days" type="button" hidden>Frühere Tage</button>
       <button class="link-btn" id="open-settings" type="button">Sicherung</button>
       <button class="link-btn" id="open-ai" type="button">Claude einrichten</button>
     </div>
@@ -177,6 +178,43 @@
     <div class="btns">
       <button class="btn quiet" id="eve-back" type="button">Schließen</button>
       <button class="btn primary" id="eve-next" type="button">Weiter</button>
+    </div>
+  </div>
+</div>
+
+<!-- Rückschau: Liste der früheren Tage -->
+<div class="sheet-wrap" id="sheet-days" hidden>
+  <div class="sheet tall" role="dialog" aria-modal="true" aria-labelledby="days-title">
+    <p class="serif center" id="days-title">Frühere Tage</p>
+    <ul class="list" id="days-list"></ul>
+    <p class="soft center" id="days-empty" hidden>Noch keine früheren Tage.</p>
+    <button class="link-btn" id="days-more" type="button" hidden>Ältere zeigen</button>
+    <div class="btns end">
+      <button class="btn quiet" data-close type="button">Schließen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Rückschau: ein Tag zum Nachlesen -->
+<div class="sheet-wrap" id="sheet-day" hidden>
+  <div class="sheet tall" role="dialog" aria-modal="true" aria-labelledby="day-date">
+    <div class="head">
+      <span class="eyebrow" id="day-weekday"></span>
+      <p class="serif" id="day-date"></p>
+    </div>
+    <div class="sheet-part" id="day-review">
+      <div class="center-row" id="day-mood"></div>
+      <p class="soft center" id="day-mood-name"></p>
+      <p class="soft center" id="day-habits"></p>
+      <ul class="mirror" id="day-lines"></ul>
+      <p class="serif center small" id="day-question"></p>
+      <p class="center" id="day-answer"></p>
+    </div>
+    <button class="link-btn" id="day-review-edit" type="button">Rückblick ändern</button>
+    <ul class="list" id="day-entries"></ul>
+    <div class="btns end">
+      <button class="btn quiet" id="day-back" type="button">Zurück</button>
+      <button class="btn quiet" data-close type="button">Schließen</button>
     </div>
   </div>
 </div>

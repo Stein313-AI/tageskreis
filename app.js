@@ -703,6 +703,7 @@
     }
     st.textContent = label;
     $("open-ai").textContent = aiKey() ? "Claude" : "Claude einrichten";
+    $("open-days").hidden = pastKeys().length === 0;
     renderEveningButtons();
     renderRing();
   }
@@ -719,6 +720,90 @@
     stopSorting(); stopAiCheck(); stopCoach();
     if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) {} }
     lastFocus = null;
+  }
+
+  /* Wer aus der Rückschau heraus etwas ändert, landet danach wieder dort. */
+  var returnDay = null;
+  function finishSheet() {
+    var r = returnDay; returnDay = null;
+    closeSheets(); renderToday();
+    if (r) { if (store.days[r.key]) openDay(r.key, r.review); else openDays(); }
+  }
+  function dismiss() {
+    if (returnDay && (!$("sheet-edit").hidden || !$("sheet-evening").hidden)) { save(); finishSheet(); return; }
+    returnDay = null; closeSheets();
+  }
+
+  /* ---------- Rückschau: frühere Tage ruhig nachlesen ---------- */
+  var daysShown = 30, dayView = null; /* { key, review } */
+  function pastKeys() {
+    return Object.keys(store.days).filter(function (k) {
+      var d = store.days[k];
+      return k < todayKey && (d.entries.length || (d.evening && d.evening.done));
+    }).sort().reverse();
+  }
+  function dayMood(day) {
+    if (day.evening && day.evening.mood) return day.evening.mood;
+    var l = day.entries.filter(function (e) { return e.type === "mood" && e.level; }).map(function (e) { return e.level; });
+    return l.length ? Math.round(l.reduce(function (a, b) { return a + b; }, 0) / l.length) : 0;
+  }
+  function renderDays() {
+    var keys = pastKeys(), ul = $("days-list"); ul.textContent = "";
+    keys.slice(0, daysShown).forEach(function (k) {
+      var day = store.days[k], d = parseKey(k), mood = dayMood(day);
+      var li = el("li", "row wide day"), b = el("button", "row-main"); b.type = "button";
+      b.appendChild(el("span", "txt", fmtDay(d)));
+      if (mood) b.appendChild(miniDots(mood));
+      b.setAttribute("aria-label", fmtDay(d) + (mood ? ", Stimmung " + mood + " von 5" : "") + ", ansehen");
+      b.addEventListener("click", function () { openDay(k, false); });
+      li.appendChild(b); ul.appendChild(li);
+    });
+    $("days-empty").hidden = keys.length > 0;
+    $("days-more").hidden = keys.length <= daysShown;
+  }
+  function openDays() { returnDay = null; dayView = null; renderDays(); openSheet("sheet-days"); }
+  function openDay(key, review) {
+    dayView = { key: key, review: !!review };
+    renderDay(); openSheet("sheet-day");
+    $("sheet-day").firstElementChild.scrollTop = 0;
+  }
+  function renderDay() {
+    var key = dayView.key, d = parseKey(key), day = dayOf(key), ev = day.evening;
+    $("day-weekday").textContent = WD[d.getDay()];
+    $("day-date").textContent = d.getDate() + ". " + MO[d.getMonth()];
+    var has = !!(ev && (ev.done || ev.mood || ev.answer));
+    $("day-review").hidden = !has;
+    if (has) {
+      var box = $("day-mood"); box.textContent = "";
+      if (ev.mood) { var m = miniDots(ev.mood); m.classList.add("mid"); box.appendChild(m); }
+      $("day-mood-name").textContent = ev.mood ? cap(MOOD_NAMES[ev.mood]) : "";
+      $("day-habits").textContent = ev.habits.length ? "Für dich getan: " + ev.habits.join(", ") : "";
+      var ul = $("day-lines"); ul.textContent = "";
+      (ev.lines || []).forEach(function (l) { ul.appendChild(el("li", "", l)); });
+      $("day-question").textContent = ev.question || "";
+      $("day-answer").textContent = ev.answer || "";
+      ["day-mood-name", "day-habits", "day-question", "day-answer"].forEach(function (id) { $(id).hidden = !$(id).textContent; });
+      box.hidden = !ev.mood; ul.hidden = !(ev.lines && ev.lines.length);
+    }
+    $("day-review-edit").textContent = has ? "Rückblick ändern" : "Rückblick nachholen";
+    $("day-back").hidden = dayView.review;
+    var list = $("day-entries"); list.textContent = ""; list.hidden = dayView.review || !day.entries.length;
+    if (dayView.review) return;
+    day.entries.forEach(function (e) {
+      var li = el("li", "row wide"), b = el("button", "row-main"); b.type = "button";
+      var sym = TYPES[e.type].sym;
+      if (e.type === "task") { sym = e.status === "done" ? "×" : e.status === "moved" ? ">" : "•"; if (e.status === "done" || e.status === "dropped") li.classList.add("done"); }
+      b.appendChild(el("span", "sym", sym));
+      var t = el("span", "txt");
+      if (e.type === "event" && e.time != null) t.appendChild(el("span", "time", evSpan(e)));
+      t.appendChild(document.createTextNode(e.type === "event" ? evTitle(e) : e.text));
+      if (e.type === "mood" && e.level) t.appendChild(miniDots(e.level));
+      if (e.type === "habit" && e.label && !sameWord(e.label, e.text)) t.appendChild(el("span", "when", e.label));
+      b.appendChild(t);
+      b.setAttribute("aria-label", TYPES[e.type].name + ": " + e.text + ", ändern");
+      b.addEventListener("click", function () { returnDay = { key: key, review: false }; openEdit(key, e.id); });
+      li.appendChild(b); list.appendChild(li);
+    });
   }
 
   /* ---------- Neuer Eintrag ---------- */
@@ -882,7 +967,7 @@
       var label = $("edit-habit").value.trim().slice(0, 40);
       if (label) item.label = label; else delete item.label;
     }
-    save(); closeSheets(); renderToday();
+    save(); finishSheet();
   }
   function deleteEdit() {
     var del = $("edit-delete");
@@ -891,7 +976,7 @@
     var day = dayOf(editing.key), id = editing.id;
     day.entries = day.entries.filter(function (x) { return x.id !== id; });
     if (!day.entries.length && !day.evening) delete store.days[editing.key];
-    save(); closeSheets(); renderToday();
+    save(); finishSheet();
   }
 
   /* ---------- Offen von früher ---------- */
@@ -1093,8 +1178,8 @@
   function renderReview() {
     var key = eve.key, ev = eveState(), sig = eveSig(key, ev), apiKey = aiKey();
     $("eve-answer").value = ev.answer || "";
-    /* Hat sich am Tag nichts geändert, bleibt die Frage vom letzten Mal stehen. */
-    if (ev.question && ev.sig === sig) { showReview(ev.lines || [], ev.question, ev.by === "claude" ? "Zeilen und Frage von Claude." : ""); return; }
+    /* Hat sich am Tag nichts geändert, bleibt die Frage vom letzten Mal stehen. Eine beantwortete Frage bleibt immer, sonst passte die Antwort nicht mehr. */
+    if (ev.question && (ev.sig === sig || ev.answer)) { showReview(ev.lines || [], ev.question, ev.by === "claude" ? "Zeilen und Frage von Claude." : ""); return; }
     var local = localReview(key, ev);
     function useLocal(why) {
       ev.lines = local.lines; ev.question = local.question; ev.sig = sig; delete ev.by; if (!ev.lines.length) delete ev.lines;
@@ -1130,10 +1215,10 @@
     if (eve.step === 3 && dir > 0) {
       eveState().done = new Date().toISOString();
       var hr = new Date().getHours();
-      save(); closeSheets(); renderToday(); notice("Rückblick gespeichert." + (hr >= 18 || hr < 5 ? " Gute Nacht." : ""));
+      save(); finishSheet(); notice("Rückblick gespeichert." + (hr >= 18 || hr < 5 ? " Gute Nacht." : ""));
       return;
     }
-    if (eve.step === 1 && dir < 0) { save(); closeSheets(); renderToday(); return; }
+    if (eve.step === 1 && dir < 0) { save(); finishSheet(); return; }
     if (eve.step === 3) stopCoach();
     eve.step += dir; eve.edit = false;
     save(); renderEvening();
@@ -1237,7 +1322,15 @@
     $("carry-drop").addEventListener("click", function () { decideCarry(false); });
     $("open-settings").addEventListener("click", openSettings);
     $("open-ai").addEventListener("click", openAi);
-    $("open-evening").addEventListener("click", function () { openEvening(eveningKey()); });
+    $("open-evening").addEventListener("click", function () {
+      var key = eveningKey(), ev = dayOf(key).evening;
+      /* Ein fertiger Rückblick öffnet sich zum Lesen. Ändern ist dort ein eigener, bewusster Schritt. */
+      if (ev && ev.done) openDay(key, true); else openEvening(key);
+    });
+    $("open-days").addEventListener("click", openDays);
+    $("days-more").addEventListener("click", function () { daysShown += 30; renderDays(); });
+    $("day-back").addEventListener("click", openDays);
+    $("day-review-edit").addEventListener("click", function () { if (dayView) { returnDay = { key: dayView.key, review: dayView.review }; openEvening(dayView.key); } });
     $("open-evening-late").addEventListener("click", function () { openEvening(keyOf(addDays(new Date(), -1))); });
     $("eve-back").addEventListener("click", function () { eveningStep(-1); });
     $("eve-next").addEventListener("click", function () { eveningStep(1); });
@@ -1255,11 +1348,11 @@
     $("import-yes").addEventListener("click", applyImport);
     $("import-no").addEventListener("click", function () { pendingImport = null; renderSettings(); });
 
-    Array.prototype.forEach.call(document.querySelectorAll("[data-close]"), function (b) { b.addEventListener("click", closeSheets); });
+    Array.prototype.forEach.call(document.querySelectorAll("[data-close]"), function (b) { b.addEventListener("click", dismiss); });
     Array.prototype.forEach.call(document.querySelectorAll(".sheet-wrap"), function (w) {
-      w.addEventListener("click", function (e) { if (e.target === w) closeSheets(); });
+      w.addEventListener("click", function (e) { if (e.target === w) dismiss(); });
     });
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeSheets(); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") dismiss(); });
     document.addEventListener("visibilitychange", function () { if (!document.hidden) tick(); });
     setInterval(tick, 30000);
 

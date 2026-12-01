@@ -144,6 +144,17 @@ textarea {
 .mirror { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; text-align: center; color: var(--muted); }
 #eve-answer { min-height: 5rem; }
 
+/* Rückschau */
+.btns.end { margin-top: auto; }
+.row.day .row-main { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.8rem 0.25rem; }
+.row.day .mini { margin: 0; flex: none; }
+.mini.mid { gap: 0.5rem; margin: 0; }
+.mini.mid i { width: 0.75rem; height: 0.75rem; border-width: 1.5px; }
+.mini.mid i.on { background: var(--accent); border-color: var(--accent); }
+.serif.small { font-size: 1.35rem; }
+#day-review { gap: 0.9rem; }
+#day-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* Unten */
 .bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;

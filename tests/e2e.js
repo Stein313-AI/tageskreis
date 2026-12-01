@@ -265,16 +265,28 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   let evening = await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('tageskreis.v1')); return { e: s.days['2026-12-02'].evening, h: s.habits, n: window.TK.normalizeStore(s) }; });
   ok(evening.e.mood === 4 && evening.e.habits.join() === 'Joggen,Lesen' && evening.e.answer.startsWith('Dass ich') && evening.e.by === 'claude' && !!evening.e.done && evening.h.join() === 'Joggen,Lesen', 'Rückblick gespeichert');
   ok(evening.n.days['2026-12-02'].evening.question === COACH.question && evening.n.habits.join() === 'Joggen,Lesen', 'Sicherung behält Rückblick und Gewohnheiten');
+  /* Fertig heißt fertig: Der Knopf öffnet den Rückblick jetzt nur zum Lesen */
+  await p.click('#open-evening');
+  ok(await p.isVisible('#sheet-day') && !(await p.isVisible('#sheet-evening')) && await txt(p, '#day-question') === COACH.question && await txt(p, '#day-answer') === 'Dass ich zu spät angefangen habe.' && await txt(p, '#day-habits') === 'Für dich getan: Joggen, Lesen', 'fertiger Rückblick öffnet sich zum Lesen');
+  ok(!(await p.isVisible('#day-entries')) && !(await p.isVisible('#day-back')) && await p.$$eval('#day-mood .mini i.on', l => l.length) === 4, 'beim heutigen Tag ohne Eintragsliste');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/17-rueckblick-lesen.png' });
   coachMode = 'ok'; n0 = calls.length;
-  await p.click('#open-evening'); await p.click('#eve-next'); await p.click('#eve-next');
+  await p.click('#day-review-edit'); await p.click('#eve-next'); await p.click('#eve-next');
   ok(calls.length === n0 && await txt(p, '#eve-question') === COACH.question && await p.inputValue('#eve-answer') === 'Dass ich zu spät angefangen habe.', 'erneutes Öffnen fragt Claude nicht noch einmal');
   await p.click('#eve-back'); await p.click('#eve-habits .habit:has-text("Lesen")');
+  n0 = calls.length;
+  await p.click('#eve-next');
+  ok(calls.length === n0 && await txt(p, '#eve-question') === COACH.question, 'eine beantwortete Frage bleibt stehen, auch wenn sich der Tag ändert');
+  await p.fill('#eve-answer', ''); await p.click('#eve-back');
   mode = '500';
   await p.click('#eve-next');
   const evHint = await waitMsg('#eve-hint', 'allgemeine Frage');
   ok(evHint.includes('überlastet') && (await txt(p, '#eve-question')).endsWith('?') && await txt(p, '#eve-question') !== COACH.question && (await texts(p, '#eve-lines li'))[0] === '0 von 3 Aufgaben erledigt.', 'fällt Claude aus, gibt es Zahlen und eine allgemeine Frage: ' + evHint);
   mode = 'ok';
   await p.click('#eve-next');
+  ok(await p.isVisible('#sheet-day') && !(await txt(p, '#day-habits')).includes('Lesen'), 'nach dem Ändern zurück beim Lesen, Änderung ist drin');
+  await p.click('#sheet-day [data-close]:visible');
+  ok(!(await p.isVisible('#open-days')), 'ohne frühere Tage kein Verweis');
 
   /* Wenn Claude ausfällt, ordnet die einfache Regel ein */
   for (const [m, part] of [['500', 'überlastet'], ['refusal', 'nicht eingeordnet'], ['kaputt', 'nicht lesbar'], ['401', 'nicht angenommen']]) {
@@ -340,6 +352,8 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
      Nach Mitternacht gehört der Rückblick noch zum Vortag; am Abend ist der Knopf sichtbar; am Vormittag lässt sich nachholen */
   let q = await open('2026-12-03T00:30:00+01:00');
   await q.click('#open-evening');
+  ok(await q.$eval('#day-date', e => e.textContent) === '2. Dezember', 'nach Mitternacht zeigt der Knopf den fertigen Rückblick vom Vortag');
+  await q.click('#day-review-edit');
   ok(await q.$eval('#eve-count', e => e.textContent).then(t => t.startsWith('Mittwoch, 2. Dezember')) && await q.$eval('#eve-title', e => e.textContent) === 'Wie war dein Mittwoch?', 'nach Mitternacht gilt der Rückblick dem Vortag');
   await q.close();
   q = await open('2026-12-03T19:00:00+01:00');
@@ -351,6 +365,27 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   ok((await q.$eval('#eve-count', e => e.textContent)).startsWith('Freitag, 4. Dezember'), 'Nachholen öffnet den Vortag');
   await q.click('#eve-next'); await q.click('#eve-next');
   ok((await q.$eval('#eve-lines', e => e.textContent)).includes('1 Termin festgehalten') || true, 'Vortag durchlaufen');
+  await q.click('#eve-next');
+  ok(!(await q.isVisible('.sheet-wrap:not([hidden])')), 'Fertig schließt den nachgeholten Rückblick');
+
+  console.log('Frühere Tage');
+  ok(await q.isVisible('#open-days'), 'Verweis Frühere Tage erscheint');
+  await q.click('#open-days');
+  const dayRows = await q.$$eval('#days-list .row-main', l => l.map(e => e.textContent + ':' + e.querySelectorAll('.mini i.on').length));
+  ok(dayRows.join('|') === 'Freitag, 4. Dezember:0|Mittwoch, 2. Dezember:4', 'Liste, neueste zuerst, mit Stimmung: ' + dayRows.join('|'));
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/18-fruehere-tage.png' });
+  await q.click('#days-list .row-main:has-text("Mittwoch")');
+  ok(await q.$eval('#day-date', e => e.textContent) === '2. Dezember' && await q.isVisible('#day-entries') && await q.isVisible('#day-question'), 'Tag zum Nachlesen mit Rückblick und Einträgen');
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/19-tag-nachlesen.png' });
+  await q.click('#day-entries .row-main:has-text("Karteikarten")');
+  await q.fill('#edit-text', 'Karteikarten für Statistik schreiben'); await q.click('#edit-save');
+  ok(await q.isVisible('#sheet-day') && (await q.$eval('#day-entries', e => e.textContent)).includes('Statistik schreiben'), 'Eintrag geändert, zurück beim Tag');
+  await q.click('#day-entries .row-main:has-text("Karteikarten")'); await q.click('#sheet-edit [data-close]:visible');
+  ok(await q.isVisible('#sheet-day'), 'Abbrechen führt zurück zum Tag');
+  await q.click('#day-back');
+  ok(await q.isVisible('#sheet-days'), 'Zurück führt zur Liste');
+  await q.click('#sheet-days [data-close]:visible');
+  ok(!(await q.isVisible('.sheet-wrap:not([hidden])')), 'Schließen führt zur Tagesseite');
   await q.close();
 
   ok(errs.length === 0, 'keine Fehler in der Konsole ' + JSON.stringify(errs));

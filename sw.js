@@ -1,5 +1,5 @@
 /* Tageskreis: hält die App ohne Internet nutzbar. Speichert nur die Dateien der App, keine Einträge. */
-var CACHE = "tageskreis-v4";
+var CACHE = "tageskreis-v5";
 var FILES = [
   "./", "index.html", "app.css", "app.js", "manifest.webmanifest",
   "fonts/fonts.css",
