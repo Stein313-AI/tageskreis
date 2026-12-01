@@ -375,10 +375,15 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   /* Die Uhr gilt für alle Seiten zugleich, deshalb stehen diese Prüfungen am Ende.
      Nach Mitternacht gehört der Rückblick noch zum Vortag; am Abend ist der Knopf sichtbar; am Vormittag lässt sich nachholen */
   let q = await open('2026-12-03T00:30:00+01:00');
+  ok(await q.$eval('#open-evening', e => e.textContent) === 'Gute Nacht.' && await q.$eval('#open-evening', e => e.className) === 'link-btn greeting', 'nach dem Rückblick bleibt der Gruß in der Nacht stehen');
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/21-gute-nacht.png' });
   await q.click('#open-evening');
   ok(await q.$eval('#day-date', e => e.textContent) === '2. Dezember', 'nach Mitternacht zeigt der Knopf den fertigen Rückblick vom Vortag');
   await q.click('#day-review-edit');
   ok(await q.$eval('#eve-count', e => e.textContent).then(t => t.startsWith('Mittwoch, 2. Dezember')) && await q.$eval('#eve-title', e => e.textContent) === 'Wie war dein Mittwoch?', 'nach Mitternacht gilt der Rückblick dem Vortag');
+  await q.close();
+  q = await open('2026-12-03T06:00:00+01:00');
+  ok(await q.$eval('#open-evening', e => e.textContent) === 'Abendrückblick' && await q.$eval('#open-evening', e => e.className) === 'link-btn', 'am Morgen ist der Gruß wieder weg');
   await q.close();
   q = await open('2026-12-03T19:00:00+01:00');
   ok(await q.$eval('#open-evening', e => e.className) === 'btn evening' && await q.$eval('#open-evening', e => e.textContent) === 'Abendrückblick', 'ab 17 Uhr ist der Rückblick ein Knopf');

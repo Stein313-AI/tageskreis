@@ -5,7 +5,7 @@
   "use strict";
 
   var KEY = "tageskreis.v1";
-  var VERSION = "7"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
+  var VERSION = "8"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
   var NS = "http://www.w3.org/2000/svg";
   var WD = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
   var MO = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -1159,8 +1159,11 @@
     var now = new Date(), h = now.getHours(), key = eveningKey();
     var done = !!(dayOf(key).evening && dayOf(key).evening.done);
     var b = $("open-evening");
-    b.textContent = done ? "Abendrückblick · fertig" : "Abendrückblick";
-    b.className = !done && (h >= 17 || h < 5) ? "btn evening" : "link-btn";
+    /* Nach dem Rückblick bleibt am Abend der Gruß stehen, bis um fünf Uhr der neue Tag beginnt. Antippen öffnet den Rückblick zum Lesen. */
+    var night = h >= 18 || h < 5;
+    b.textContent = done ? (night ? "Gute Nacht." : "Abendrückblick · fertig") : "Abendrückblick";
+    b.className = done ? (night ? "link-btn greeting" : "link-btn") : (h >= 17 || h < 5 ? "btn evening" : "link-btn");
+    if (done && night) b.setAttribute("aria-label", "Gute Nacht. Rückblick lesen"); else b.removeAttribute("aria-label");
     /* Am Vormittag lässt sich der Rückblick für gestern nachholen, wenn es dort Einträge gibt. */
     var yKey = keyOf(addDays(now, -1)), y = store.days[yKey];
     $("open-evening-late").hidden = !(h >= 5 && h < 12 && y && y.entries.length && !(y.evening && y.evening.done));
@@ -1290,8 +1293,7 @@
     keepAnswer();
     if (eve.step === 3 && dir > 0) {
       eveState().done = new Date().toISOString();
-      var hr = new Date().getHours();
-      save(); autoBackup(); finishSheet(); notice("Rückblick gespeichert." + (hr >= 18 || hr < 5 ? " Gute Nacht." : ""));
+      save(); autoBackup(); finishSheet(); notice("Rückblick gespeichert.");
       return;
     }
     if (eve.step === 1 && dir < 0) { save(); finishSheet(); return; }

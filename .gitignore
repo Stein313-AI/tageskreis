@@ -5,7 +5,7 @@
 *.pem
 secrets.*
 # Sicherungen mit persönlichen Einträgen
-tageskreis-sicherung-*.json
+tageskreis-sicherung*.json
 # Arbeitsdateien
 node_modules/
 .DS_Store

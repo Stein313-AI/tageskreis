@@ -130,6 +130,7 @@ textarea {
 
 /* Abendrückblick: ein Gedanke pro Schritt */
 .btn.evening { align-self: center; }
+.link-btn.greeting { font-family: var(--display); font-size: 1.6rem; line-height: 1.2; text-decoration: none; }
 .sheet.tall { min-height: 78%; }
 .sheet-part.middle { flex: 1; justify-content: center; gap: 1.5rem; }
 .center-row { display: flex; justify-content: center; }
