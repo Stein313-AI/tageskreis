@@ -129,6 +129,55 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   await p.evaluate(() => { window.showSaveFilePicker = async () => { throw new Error('darf nicht noch einmal gefragt werden'); }; });
   await p.click('#open-settings');
   ok(await txt(p, '#backup-fixed') === 'Feste Datei lösen' && (await txt(p, '#backup-where')).includes('tageskreis-sicherung.json'), 'die Wahl bleibt nach neuem Laden erhalten');
+
+  /* Kennwortschutz: Die Sicherung wird verschlüsselt. Das Kennwort braucht es nur beim Einlesen auf einem anderen Gerät */
+  const PASS = 'ein langer testsatz';
+  const anyText = await p.evaluate(() => JSON.parse(localStorage.getItem('tageskreis.v1')).days['2026-12-02'].entries[0].text);
+  ok(await txt(p, '#backup-lock') === 'Sicherung mit Kennwort schützen', 'Kennwortschutz wird angeboten');
+  await p.click('#backup-lock');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/22-kennwort-setzen.png' });
+  await p.fill('#lock-pass', 'kurz'); await p.fill('#lock-pass2', 'kurz'); await p.click('#lock-yes');
+  ok((await txt(p, '#settings-msg')).includes('mindestens 8'), 'zu kurzes Kennwort wird abgelehnt');
+  await p.fill('#lock-pass', PASS); await p.fill('#lock-pass2', 'ein anderer testsatz'); await p.click('#lock-yes');
+  ok((await txt(p, '#settings-msg')).includes('stimmen nicht'), 'ein Tippfehler im Kennwort fällt auf');
+  await p.fill('#lock-pass2', PASS); await p.click('#lock-yes');
+  ok((await waitText(p, '#settings-msg', 'ist jetzt verschlüsselt')).includes('tageskreis-sicherung.json'), 'Kennwort gesetzt, feste Datei gleich neu geschrieben');
+  const locked = await fixedFile();
+  ok(locked.verschluesselt === 1 && !locked.days && anyText.length > 3 && !JSON.stringify(locked).includes(anyText) && !JSON.stringify(locked).includes(PASS), 'feste Datei ist verschlüsselt und enthält kein Kennwort');
+  ok(await p.inputValue('#lock-pass') === '' && (await txt(p, '#backup-where')).includes('verschlüsselt'), 'Felder geleert, Hinweis auf den Schutz');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/23-kennwort-gesetzt.png' });
+  await p.reload(); await p.waitForSelector('#ring svg');
+  await p.click('#open-settings');
+  ok(await txt(p, '#backup-lock') === 'Kennwortschutz aufheben', 'der Schutz bleibt nach neuem Laden erhalten');
+  await p.click('#backup-export');
+  await waitText(p, '#settings-msg', 'Gesichert in tageskreis-sicherung.json.');
+  const locked2 = await fixedFile();
+  ok(locked2.verschluesselt === 1 && locked2.iv !== locked.iv && locked2.salt === locked.salt, 'auch die nächste Sicherung ist verschlüsselt');
+  const pickFile = async content => { fs.writeFileSync(file, content); await p.evaluate(() => { document.getElementById('backup-file').value = ''; }); await p.setInputFiles('#backup-file', file); };
+  await pickFile(JSON.stringify(locked2));
+  await p.waitForSelector('#import-confirm:not([hidden])');
+  ok(!(await p.isVisible('#import-pass')) && (await txt(p, '#import-info')).includes('aus 1 Tag'), 'auf demselben Gerät öffnet sich die Sicherung ohne Kennwort');
+  await p.click('#import-no');
+  await p.click('#backup-lock');
+  ok(await txt(p, '#backup-lock') === 'Wirklich aufheben', 'Aufheben fragt nach');
+  await p.click('#backup-lock');
+  ok(await txt(p, '#backup-lock') === 'Sicherung mit Kennwort schützen' && (await txt(p, '#settings-msg')).includes('Aufgehoben'), 'Schutz aufgehoben');
+  await pickFile(JSON.stringify(locked2));
+  await p.waitForSelector('#import-pass:not([hidden])');
+  ok(!(await p.isVisible('#import-confirm')), 'ohne den Geräteschlüssel wird nach dem Kennwort gefragt');
+  await p.fill('#import-pass-field', 'falsch geraten'); await p.click('#import-pass-yes');
+  ok((await waitText(p, '#settings-msg', 'passt nicht')).includes('passt nicht') && !(await p.isVisible('#import-confirm')), 'ein falsches Kennwort öffnet nichts');
+  await p.fill('#import-pass-field', PASS); await p.click('#import-pass-yes');
+  await p.waitForSelector('#import-confirm:not([hidden])');
+  await p.click('#import-yes');
+  ok((await txt(p, '#settings-msg')).includes('eingelesen') && await txt(p, '#backup-lock') === 'Kennwortschutz aufheben', 'mit Kennwort eingelesen, der Schutz gilt weiter');
+  const kaputt = Object.assign({}, locked2, { daten: locked2.daten.slice(0, -8) + 'AAAAAAA=' });
+  await pickFile(JSON.stringify(kaputt));
+  await p.waitForSelector('#import-pass:not([hidden])');
+  ok(!(await p.isVisible('#import-confirm')), 'eine veränderte Datei wird nicht still übernommen');
+  await p.click('#import-pass-no');
+  await p.click('#backup-lock'); await p.click('#backup-lock');
+
   await p.click('#backup-fixed');
   ok(await txt(p, '#backup-fixed') === 'Feste Sicherungsdatei wählen' && (await txt(p, '#settings-msg')).includes('Gelöst'), 'feste Datei lässt sich wieder lösen');
   await p.click('#sheet-settings [data-close]:visible');
@@ -187,6 +236,8 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   mode = 'ok';
   await p.fill('#ai-key', '  ' + TEST_KEY + '  '); await p.click('#ai-save');
   ok((await waitMsg('#ai-msg', 'Verbindung steht')).includes('Verbindung steht'), 'Schlüssel gespeichert und geprüft');
+  const kept = await p.evaluate(() => localStorage.getItem('tageskreis.schluessel'));
+  ok(kept.startsWith('v2.') && !kept.includes(TEST_KEY) && (await txt(p, '#ai-info')).includes('verschlüsselt'), 'der Schlüssel liegt nur verschlüsselt im Speicher');
   const c = calls[calls.length - 1];
   ok(c.headers['x-api-key'] === TEST_KEY && c.headers['anthropic-version'] === '2026-10-21' && c.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'Kopfzeilen der Anfrage stimmen');
   ok(c.body.model === 'claude-haiku-5-5' && c.body.output_config.format.type === 'json_schema' && c.body.output_config.effort === 'low' && !('temperature' in c.body), 'Modell und Antwortform stimmen');
@@ -194,6 +245,10 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   if (SHOTS) await p.screenshot({ path: SHOTS + '/9-claude-verbunden.png' });
   await p.click('#sheet-ai [data-close]:visible');
   ok(await txt(p, '#open-ai') === 'Claude', 'mit Schlüssel heißt der Verweis Claude');
+  await p.reload(); await p.waitForSelector('#ring svg');
+  await p.click('#open-ai'); await p.click('#ai-check');
+  ok((await waitMsg('#ai-msg', 'Verbindung steht')).includes('Verbindung steht') && calls[calls.length - 1].headers['x-api-key'] === TEST_KEY, 'nach neuem Laden öffnet die App den Schlüssel wieder');
+  await p.click('#sheet-ai [data-close]:visible');
 
   await p.click('#open-entry');
   const said = 'Ich war heute 20 Minuten laufen und bin ziemlich gestresst wegen der Klausur. Freitag um 16 Uhr Lerngruppe bis 18 Uhr. Ich muss noch das Skript ausdrucken. Karteikarten für Statistik wären eine Idee.';
@@ -355,6 +410,17 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   await p.click('#ai-remove'); await p.click('#ai-remove');
   ok(await p.evaluate(() => localStorage.getItem('tageskreis.schluessel')) === null && await p.isVisible('#ai-new'), 'Schlüssel entfernt nach zweitem Tipp');
   await p.click('#sheet-ai [data-close]:visible');
+  /* Ein Schlüssel aus einer älteren Fassung lag offen im Speicher: Beim Start wird er verschlüsselt */
+  await p.evaluate(k => localStorage.setItem('tageskreis.schluessel', k), TEST_KEY);
+  await p.reload(); await p.waitForSelector('#ring svg');
+  let mig = ''; for (let i = 0; i < 60 && !mig.startsWith('v2.'); i++) { await new Promise(r => setTimeout(r, 50)); mig = await p.evaluate(() => localStorage.getItem('tageskreis.schluessel')); }
+  ok(mig.startsWith('v2.') && !mig.includes(TEST_KEY), 'ein offen abgelegter Schlüssel wird beim Start verschlüsselt');
+  await p.click('#open-ai'); await p.click('#ai-check');
+  ok((await waitMsg('#ai-msg', 'Verbindung steht')).includes('Verbindung steht') && calls[calls.length - 1].headers['x-api-key'] === TEST_KEY, 'und er funktioniert danach weiter');
+  /* Fehlt der Geräteschlüssel, lässt sich nichts mehr öffnen: Die App sagt es und bittet um einen neuen Eintrag */
+  await p.evaluate(() => new Promise(res => { const o = indexedDB.open('tageskreis', 1); o.onsuccess = () => { const tx = o.result.transaction('kv', 'readwrite'); tx.objectStore('kv').delete('geraet'); tx.oncomplete = () => { o.result.close(); res(); }; }; }));
+  await p.reload(); await p.waitForSelector('#ring svg');
+  ok((await waitText(p, '#notice', 'neu ein')).includes('nicht mehr öffnen') && await txt(p, '#open-ai') === 'Claude einrichten' && await p.evaluate(() => localStorage.getItem('tageskreis.schluessel')) === null, 'ohne Geräteschlüssel wird um einen neuen Eintrag gebeten');
   await ctx.unroute(API);
   fs.unlinkSync(file);
 
