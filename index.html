@@ -87,10 +87,14 @@
     <p class="serif center" id="edit-title">Eintrag ändern</p>
     <textarea id="edit-text" aria-label="Text"></textarea>
     <div class="types" id="edit-types" role="group" aria-label="Art"></div>
-    <label class="time-row" id="edit-time-row" hidden>
-      <span>Uhrzeit</span>
-      <input type="time" id="edit-time">
+    <label class="time-row" id="edit-short-row" hidden>
+      <span>Stichpunkt</span>
+      <input type="text" id="edit-short" maxlength="40" placeholder="zum Beispiel Zahnarzt" autocomplete="off">
     </label>
+    <div class="time-row" id="edit-time-row" hidden>
+      <label><span>Von</span> <input type="time" id="edit-time"></label>
+      <label><span>Bis</span> <input type="time" id="edit-end"></label>
+    </div>
     <div class="time-row" id="edit-mood-row" hidden>
       <span id="edit-mood"></span>
     </div>

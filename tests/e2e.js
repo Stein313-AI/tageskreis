@@ -115,7 +115,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   let mode = 'ok';
   const answer = entries => ({ id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
     content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: JSON.stringify({ entries }) }], usage: { input_tokens: 1, output_tokens: 1 } });
-  const E = (type, text, o) => Object.assign({ type, text, date: null, time: null, duration_min: null, mood_level: null, habit: null }, o || {});
+  const E = (type, text, o) => Object.assign({ type, text, title: null, date: null, time: null, duration_min: null, mood_level: null, habit: null }, o || {});
   await ctx.route(API, async route => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
@@ -132,7 +132,8 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
     return json(200, answer([
       E('habit', '20 Minuten gelaufen', { habit: 'laufen' }),
       E('mood', 'Ziemlich gestresst wegen der Klausur', { mood_level: 2 }),
-      E('event', 'Lerngruppe', { date: '2026-12-04', time: '16:00', duration_min: 120 }),
+      E('event', 'Treffen mit der Lerngruppe wegen der Statistikklausur in der Bibliothek', { title: 'Lerngruppe Statistik', time: '14:00', duration_min: 90 }),
+      E('event', 'Lerngruppe', { title: 'lerngruppe', date: '2026-12-04', time: '16:00', duration_min: 120 }),
       E('task', 'Skript ausdrucken', { date: '2026-12-01' }),
       E('idea', 'Karteikarten für Statistik'),
       E('quatsch', 'Unbekannte Art wird zur Notiz', { time: '99:99', mood_level: 9 })
@@ -169,9 +170,9 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   const sent = calls[calls.length - 1].body;
   ok(sent.messages.length === 1 && sent.messages[0].content.includes(said) && sent.messages[0].content.includes('2026-12-02'), 'geschickt werden Diktat und Datum');
   ok(!JSON.stringify(sent).includes('Folien') && !JSON.stringify(sent).includes('Anna'), 'gespeicherte Einträge gehen nicht mit');
-  ok((await texts(p, '#sorted li .chip')).join(',') === 'Gewohnheit,Stimmung,Termin,Aufgabe,Idee,Notiz', 'Claude-Einordnung: ' + (await texts(p, '#sorted li .chip')).join(','));
+  ok((await texts(p, '#sorted li .chip')).join(',') === 'Gewohnheit,Stimmung,Termin,Termin,Aufgabe,Idee,Notiz', 'Claude-Einordnung: ' + (await texts(p, '#sorted li .chip')).join(','));
   ok((await txt(p, '#sorted-hint')).startsWith('Von Claude eingeordnet'), 'Hinweis nennt Claude');
-  ok((await texts(p, '#sorted li .when')).join('|') === 'Laufen|Eher schlecht|Freitag, 4. Dezember, 16:00 Uhr', 'Zusatzzeilen: ' + (await texts(p, '#sorted li .when')).join('|'));
+  ok((await texts(p, '#sorted li .when')).join('|') === 'Laufen|Eher schlecht|Lerngruppe Statistik, 14:00 bis 15:30 Uhr|Freitag, 4. Dezember, 16:00 bis 18:00 Uhr', 'Zusatzzeilen: ' + (await texts(p, '#sorted li .when')).join('|'));
   ok(await p.$$eval('#sorted .dot.on', l => l.length) === 2, 'Stimmung zeigt zwei gefüllte Punkte');
   if (SHOTS) await p.screenshot({ path: SHOTS + '/10-claude-einordnung.png' });
   await p.click('#sorted .dot:nth-child(3)');
@@ -180,7 +181,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   let day = await p.evaluate(() => JSON.parse(localStorage.getItem('tageskreis.v1')).days);
   const today = day['2026-12-02'].entries, fri = (day['2026-12-04'] || { entries: [] }).entries;
   ok(today.some(e => e.type === 'mood' && e.level === 3) && today.some(e => e.type === 'habit' && e.label === 'Laufen'), 'Stimmung und Gewohnheit sind gespeichert');
-  ok(fri.length === 1 && fri[0].type === 'event' && fri[0].time === 960 && fri[0].dur === 120, 'Termin steht am Freitag mit Dauer');
+  ok(fri.length === 1 && fri[0].type === 'event' && fri[0].time === 960 && fri[0].end === 1080 && !('title' in fri[0]), 'Termin steht am Freitag mit Ende, gleicher Stichpunkt fällt weg');
   ok(today.some(e => e.type === 'task' && e.text === 'Skript ausdrucken'), 'Aufgabe mit heutigem Datum bleibt heute');
   ok(today.some(e => e.type === 'note' && e.text.startsWith('Unbekannte Art') && !('time' in e) && !('level' in e)), 'Unbekanntes wird zur Notiz, Unsinn fällt weg');
   await p.clock.runFor(2000);
@@ -188,6 +189,24 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   ok(await p.$$eval('#rest .mini i.on', l => l.length) === 3, 'Tagesseite zeigt die Stimmung als Punkte');
   if (SHOTS) await p.screenshot({ path: SHOTS + '/11-heute-mit-stimmung.png', fullPage: true });
   ok(await overflow(p) === 0, 'kein seitliches Scrollen');
+
+  /* Terminübersicht: Stichpunkt, Zeitspanne, Zuordnung zum Kreis */
+  let ringTxt = await txt(p, '#ring svg');
+  ok(ringTxt.includes('ALS NÄCHSTES') && ringTxt.includes('Lerngruppe Statistik') && !ringTxt.includes('Bibliothek'), 'Kreismitte zeigt den Stichpunkt');
+  ok((await texts(p, '#ring svg text.edge')).join(',') === '14:00,6,24', 'Anfangszeit steht außen am Kreis: ' + (await texts(p, '#ring svg text.edge')).join(','));
+  ok(await p.isVisible('#events-box'), 'Terminliste ist nach dem Übernehmen offen');
+  ok((await texts(p, '#events .time')).join() === '14:00–15:30' && (await texts(p, '#events .what')).join() === 'Lerngruppe Statistik', 'Liste zeigt Zeitspanne und Stichpunkt');
+  ok(await p.$$eval('#events .mini-ring', l => l.length) === 1, 'kleiner Kreis vor der Zeile');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/12-terminliste.png' });
+  await p.click('#events .row-main');
+  ok(await p.inputValue('#edit-short') === 'Lerngruppe Statistik' && await p.inputValue('#edit-time') === '14:00' && await p.inputValue('#edit-end') === '15:30' && (await p.inputValue('#edit-text')).includes('Bibliothek'), 'Ändern zeigt Stichpunkt, Von, Bis und den ganzen Text');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/13-termin-aendern.png' });
+  await p.fill('#edit-short', 'Lernen'); await p.fill('#edit-end', '16:00'); await p.click('#edit-save');
+  ok((await texts(p, '#events .time')).join() === '14:00–16:00' && (await texts(p, '#events .what')).join() === 'Lernen', 'Stichpunkt und Ende geändert');
+  await p.click('#events .row-main'); await p.fill('#edit-short', ''); await p.fill('#edit-end', ''); await p.click('#edit-save');
+  ok((await texts(p, '#events .time')).join() === '14:00' && (await texts(p, '#events .what')).join() === 'Treffen mit der Lerngruppe…', 'ohne Stichpunkt und Ende: gekürzter Text, nur Anfangszeit');
+  ok(await p.evaluate(() => { const n = window.TK.normalizeStore({ version: 1, days: { '2026-12-02': { entries: [{ type: 'event', text: 'Alt', time: 600, dur: 60 }, { type: 'event', text: 'Alt lang', time: 600, dur: 90 }] } } }).days['2026-12-02'].entries; return !('end' in n[0]) && n[1].end === 690 && !('dur' in n[1]); }), 'ältere Termine: feste Stunde gilt als unbekanntes Ende');
+  await p.click('#ring-btn');
 
   /* Ändern: Stimmung umstellen, Gewohnheit umbenennen */
   await p.click('#rest .row-main:has(.mini)');

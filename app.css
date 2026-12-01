@@ -54,7 +54,7 @@ h1 { font-family: var(--display); font-weight: 400; font-size: 2.4rem; line-heig
 .quiet-serif { color: var(--muted); }
 
 /* Tageskreis */
-.ring-btn { background: none; border: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 0.25rem; width: 100%; max-width: 17rem; margin: 0 auto; }
+.ring-btn { background: none; border: 0; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 0.25rem; width: 100%; max-width: 20rem; margin: 0 auto; }
 #ring { display: block; width: 100%; }
 .ring { width: 100%; height: auto; display: block; }
 .ring .lbl { font-family: var(--body); font-size: 11px; fill: var(--muted); letter-spacing: 0.12em; }
@@ -62,6 +62,13 @@ h1 { font-family: var(--display); font-weight: 400; font-size: 2.4rem; line-heig
 .ring .what { font-family: var(--body); font-size: 13px; fill: var(--ink); }
 .ring .edge { font-family: var(--mono); font-size: 10px; fill: var(--muted); }
 #events-box { margin-top: 1.25rem; }
+/* Terminliste: kleiner Kreis, Zeitspanne, Stichpunkt */
+.mini-ring { width: 1.7rem; height: 1.7rem; display: block; margin: 0 auto; }
+.row.event .row-main { align-items: center; grid-template-columns: 2.1rem minmax(0, 1fr); gap: 0.7rem; }
+.row.event .txt { display: flex; flex-direction: column; }
+.row.event .time { margin: 0; font-size: 0.8rem; }
+.row.event .what { font-size: 1.05rem; }
+.time-row label { display: inline-flex; align-items: center; gap: 0.5rem; }
 
 /* Listen */
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.15rem; }

@@ -63,9 +63,14 @@
       out.prio = e.prio === true;
       if (typeof e.carried === "number" && e.carried > 0) out.carried = Math.min(99, Math.floor(e.carried));
     }
-    if (type === "event" && typeof e.time === "number" && e.time >= 0 && e.time < 1440) {
-      out.time = Math.floor(e.time);
-      out.dur = typeof e.dur === "number" && e.dur > 0 && e.dur <= 1440 ? Math.floor(e.dur) : 60;
+    if (type === "event") {
+      if (typeof e.title === "string" && e.title.trim()) out.title = e.title.trim().slice(0, 40);
+      if (typeof e.time === "number" && e.time >= 0 && e.time < 1440) {
+        out.time = Math.floor(e.time);
+        /* Das Ende steht nur da, wenn es bekannt ist. Ältere Einträge hatten eine feste Dauer von 60 Minuten: Die gilt als unbekannt. */
+        var end = typeof e.end === "number" ? e.end : typeof e.dur === "number" && e.dur !== 60 ? out.time + e.dur : null;
+        if (end != null && end > out.time) out.end = Math.min(1440, Math.floor(end));
+      }
     }
     if (type === "mood" && typeof e.level === "number" && e.level >= 1 && e.level <= 5) out.level = Math.round(e.level);
     if (type === "habit" && typeof e.label === "string" && e.label.trim()) out.label = e.label.trim().slice(0, 40);
@@ -239,6 +244,7 @@
     "time: nur bei event mit Uhrzeit, als HH:MM im 24-Stunden-Format. \"Um drei\" meint im Alltag 15:00, wenn nichts auf die Nacht oder den frühen Morgen hindeutet. Sonst null.",
     "duration_min: nur bei event, wenn eine Dauer oder ein Ende genannt ist (\"von 14 bis 16 Uhr\" ergibt 120). Sonst null.",
     "mood_level: nur bei mood. 1 sehr schlecht, 2 eher schlecht, 3 mittel oder gemischt, 4 eher gut, 5 sehr gut. Schätze die Stufe aus den eigenen Worten der Person. Sonst null.",
+    "title: nur bei event. Ein Stichpunkt aus ein bis drei Wörtern, der sagt, was zu dieser Zeit ist (\"Zahnarzt\", \"Lerngruppe Statistik\", \"Vorlesung Mathe\"). Er steht später neben der Uhrzeit in der Tagesübersicht; Einzelheiten wie Ort oder Anlass bleiben in text. Sonst null.",
     "habit: nur bei habit. Der Name der Gewohnheit als ein oder zwei allgemeine Wörter (\"Laufen\", \"Lesen\", \"Meditation\"), damit dieselbe Gewohnheit an jedem Tag gleich heißt. Sonst null."
   ].join("\n");
   function nullable(type) { return { anyOf: [{ type: type }, { type: "null" }] }; }
@@ -252,13 +258,14 @@
           properties: {
             type: { type: "string", "enum": TYPE_ORDER },
             text: { type: "string" },
+            title: nullable("string"),
             date: nullable("string"),
             time: nullable("string"),
             duration_min: nullable("integer"),
             mood_level: nullable("integer"),
             habit: nullable("string")
           },
-          required: ["type", "text", "date", "time", "duration_min", "mood_level", "habit"],
+          required: ["type", "text", "title", "date", "time", "duration_min", "mood_level", "habit"],
           additionalProperties: false
         }
       }
@@ -284,8 +291,12 @@
         var m = e.time.match(/^(\d{1,2}):(\d{2})$/);
         if (m && +m[1] < 24 && +m[2] < 60) {
           p.time = +m[1] * 60 + +m[2];
-          if (typeof e.duration_min === "number" && e.duration_min >= 5 && e.duration_min <= 1440) p.dur = Math.round(e.duration_min);
+          if (typeof e.duration_min === "number" && e.duration_min >= 5 && e.duration_min <= 1440) p.end = Math.min(1440, p.time + Math.round(e.duration_min));
         }
+      }
+      if (p.type === "event" && typeof e.title === "string" && e.title.trim()) {
+        var title = cap(e.title.replace(/\s+/g, " ").trim().slice(0, 40));
+        if (title.toLowerCase() !== p.text.toLowerCase()) p.title = title;
       }
       if (p.type === "mood" && typeof e.mood_level === "number" && e.mood_level >= 1 && e.mood_level <= 5) p.level = Math.round(e.mood_level);
       if (p.type === "habit" && typeof e.habit === "string" && e.habit.trim()) p.label = cap(e.habit.trim().slice(0, 40));
@@ -376,51 +387,86 @@
       var x = a.time == null ? -1 : a.time, y = b.time == null ? -1 : b.time; return x - y;
     });
   }
+  var RING_SPAN = (DAY_END - DAY_START) * 60;
+  function ringAng(min) { return (135 + Math.max(0, Math.min(1, (min - DAY_START * 60) / RING_SPAN)) * 270) * Math.PI / 180; }
+  function ringPt(C, R, min) { var a = ringAng(min); return [C + R * Math.cos(a), C + R * Math.sin(a)]; }
+  function ringArc(C, R, m1, m2) {
+    var a = ringPt(C, R, m1), b = ringPt(C, R, m2), large = (ringAng(m2) - ringAng(m1)) > Math.PI ? 1 : 0;
+    return "M" + a[0].toFixed(2) + " " + a[1].toFixed(2) + " A" + R + " " + R + " 0 " + large + " 1 " + b[0].toFixed(2) + " " + b[1].toFixed(2);
+  }
+  /* Ein Termin ohne bekanntes Ende belegt im Kreis eine Stunde. */
+  function evEnd(e) { return e.end != null && e.end > e.time ? e.end : e.time + 60; }
+  function evSpan(e) { return e.time == null ? "" : fmtTime(e.time) + (e.end != null && e.end > e.time ? "–" + fmtTime(e.end) : ""); }
+  /* Der Stichpunkt für die Übersicht. Fehlt er, wird der Text an einer Wortgrenze gekürzt. */
+  function evTitle(e) {
+    if (e.title) return e.title;
+    var t = e.text;
+    if (t.length <= 28) return t;
+    var cut = t.slice(0, 27), sp = cut.lastIndexOf(" ");
+    return (sp > 12 ? cut.slice(0, sp) : cut).replace(/[\s,;:.]+$/, "") + "…";
+  }
+  /* Kleiner Kreis vor jeder Zeile der Terminliste: zeigt, wo der Termin im großen Kreis liegt. */
+  function miniRing(e) {
+    var svg = svgEl(null, "svg", { viewBox: "0 0 20 20", "class": "mini-ring", "aria-hidden": "true" });
+    svgEl(svg, "path", { d: ringArc(10, 7.5, DAY_START * 60, DAY_END * 60), fill: "none", stroke: "var(--trace)", "stroke-width": 2, "stroke-linecap": "round" });
+    var lo = DAY_START * 60, hi = DAY_END * 60, MIN = 100; /* damit auch kurze Termine sichtbar bleiben */
+    var s = Math.min(Math.max(e.time, lo), hi), en = Math.max(Math.min(evEnd(e), hi), lo);
+    if (en - s < MIN) { var mid = (s + en) / 2; s = mid - MIN / 2; en = mid + MIN / 2; }
+    if (s < lo) { en += lo - s; s = lo; }
+    if (en > hi) { s -= en - hi; en = hi; }
+    svgEl(svg, "path", { d: ringArc(10, 7.5, s, en), fill: "none", stroke: "var(--accent)", "stroke-width": 3.5, "stroke-linecap": "round" });
+    return svg;
+  }
   function renderRing() {
     var now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
-    var C = 120, R = 100, span = (DAY_END - DAY_START) * 60;
-    function ang(min) { return (135 + Math.max(0, Math.min(1, (min - DAY_START * 60) / span)) * 270) * Math.PI / 180; }
-    function pt(min) { var a = ang(min); return [C + R * Math.cos(a), C + R * Math.sin(a)]; }
-    function arc(m1, m2) {
-      var a = pt(m1), b = pt(m2), large = (ang(m2) - ang(m1)) > Math.PI ? 1 : 0;
-      return "M" + a[0].toFixed(2) + " " + a[1].toFixed(2) + " A" + R + " " + R + " 0 " + large + " 1 " + b[0].toFixed(2) + " " + b[1].toFixed(2);
-    }
+    var C = 120, R = 100, lo = DAY_START * 60, hi = DAY_END * 60;
+    function pt(min) { return ringPt(C, R, min); }
+    function arc(m1, m2) { return ringArc(C, R, m1, m2); }
     var events = todaysEvents(), timed = events.filter(function (e) { return e.time != null; });
-    var svg = svgEl(null, "svg", { viewBox: "0 0 240 240", "class": "ring", role: "img" });
+    var svg = svgEl(null, "svg", { viewBox: "-22 0 284 240", "class": "ring", role: "img" });
     svg.setAttribute("aria-label", "Dein Tag von 6 bis 24 Uhr" + (timed.length ? " mit " + plural(timed.length, "Termin", "Terminen") : ""));
-    svgEl(svg, "path", { d: arc(DAY_START * 60, DAY_END * 60), fill: "none", stroke: "var(--line)", "stroke-width": 10, "stroke-linecap": "round" });
-    if (nowMin > DAY_START * 60) svgEl(svg, "path", { d: arc(DAY_START * 60, nowMin), fill: "none", stroke: "var(--trace)", "stroke-width": 10, "stroke-linecap": "round" });
+    svgEl(svg, "path", { d: arc(lo, hi), fill: "none", stroke: "var(--line)", "stroke-width": 10, "stroke-linecap": "round" });
+    if (nowMin > lo) svgEl(svg, "path", { d: arc(lo, nowMin), fill: "none", stroke: "var(--trace)", "stroke-width": 10, "stroke-linecap": "round" });
+    var lastAng = -9;
     timed.forEach(function (e) {
-      var end = Math.min(e.time + (e.dur || 60), DAY_END * 60);
-      if (end <= DAY_START * 60) return;
-      svgEl(svg, "path", { d: arc(Math.max(e.time, DAY_START * 60), end), fill: "none", stroke: "var(--accent)", "stroke-width": 10, "stroke-linecap": "round", opacity: end <= nowMin ? 0.7 : 1 });
+      var end = Math.min(evEnd(e), hi);
+      if (end <= lo) return;
+      var start = Math.max(e.time, lo);
+      svgEl(svg, "path", { d: arc(start, end), fill: "none", stroke: "var(--accent)", "stroke-width": 10, "stroke-linecap": "round", opacity: end <= nowMin ? 0.7 : 1 });
+      /* Die Anfangszeit steht außen am Bogen, damit Liste und Kreis zusammenfinden. Zu dicht liegende Zeiten bleiben weg. */
+      var a = ringAng(start);
+      if (start < lo + 50 || start > hi - 50 || a - lastAng < 0.27) return;
+      lastAng = a;
+      var cos = Math.cos(a), sin = Math.sin(a);
+      svgEl(svg, "text", { x: (C + 112 * cos).toFixed(1), y: (C + 112 * sin + 3.5 + (sin < -0.5 ? -3 : 0)).toFixed(1),
+        "text-anchor": cos < -0.35 ? "end" : cos > 0.35 ? "start" : "middle", "class": "edge" }, fmtTime(e.time));
     });
     var n = pt(nowMin);
     svgEl(svg, "circle", { cx: n[0].toFixed(2), cy: n[1].toFixed(2), r: 7, fill: "var(--ink)", stroke: "var(--paper)", "stroke-width": 3 });
-    var a = pt(DAY_START * 60), b = pt(DAY_END * 60);
+    var a = pt(lo), b = pt(hi);
     svgEl(svg, "text", { x: a[0].toFixed(1), y: (a[1] + 24).toFixed(1), "text-anchor": "middle", "class": "edge" }, String(DAY_START));
     svgEl(svg, "text", { x: b[0].toFixed(1), y: (b[1] + 24).toFixed(1), "text-anchor": "middle", "class": "edge" }, String(DAY_END));
 
-    var current = timed.filter(function (e) { return e.time <= nowMin && nowMin < e.time + (e.dur || 60); })[0];
+    var current = timed.filter(function (e) { return e.time <= nowMin && nowMin < evEnd(e); })[0];
     var next = timed.filter(function (e) { return e.time > nowMin; })[0];
     var show = current || next;
-    function short(t) { return t.length > 26 ? t.slice(0, 25).trim() + "…" : t; }
     svgEl(svg, "text", { x: C, y: 92, "text-anchor": "middle", "class": "lbl" }, current ? "GERADE" : next ? "ALS NÄCHSTES" : "JETZT");
     svgEl(svg, "text", { x: C, y: 138, "text-anchor": "middle", "class": "big" }, show ? fmtTime(show.time) : fmtTime(nowMin));
-    if (show) svgEl(svg, "text", { x: C, y: 162, "text-anchor": "middle", "class": "what" }, short(show.text));
+    if (show) svgEl(svg, "text", { x: C, y: 162, "text-anchor": "middle", "class": "what" }, evTitle(show));
     $("ring").textContent = ""; $("ring").appendChild(svg);
     $("ring-count").textContent = events.length ? plural(events.length, "Termin", "Termine") : "";
 
     var ul = $("events"); ul.textContent = "";
     events.forEach(function (e) {
-      var li = el("li", "row wide");
+      var li = el("li", "row wide event");
       var btn = el("button", "row-main"); btn.type = "button";
-      btn.appendChild(el("span", "sym", "○"));
+      if (e.time != null) { var cell = el("span", "sym"); cell.appendChild(miniRing(e)); btn.appendChild(cell); }
+      else btn.appendChild(el("span", "sym", "○"));
       var t = el("span", "txt");
-      if (e.time != null) t.appendChild(el("span", "time", fmtTime(e.time)));
-      t.appendChild(document.createTextNode(e.text));
+      if (e.time != null) t.appendChild(el("span", "time", evSpan(e)));
+      t.appendChild(el("span", "what", evTitle(e)));
       btn.appendChild(t);
-      btn.setAttribute("aria-label", e.text + ", ändern");
+      btn.setAttribute("aria-label", (e.time != null ? evSpan(e).replace("–", " bis ") + " Uhr, " : "") + e.text + ", ändern");
       btn.addEventListener("click", function () { openEdit(todayKey, e.id); });
       li.appendChild(btn);
       ul.appendChild(li);
@@ -560,7 +606,8 @@
       var t = el("span", "txt", p.text);
       var when = [];
       if (p.day && (p.type === "task" || p.type === "event")) when.push(fmtDay(parseKey(p.day)));
-      if (p.type === "event" && p.time != null) when.push(fmtTime(p.time) + " Uhr");
+      if (p.type === "event" && p.title) when.unshift(p.title);
+      if (p.type === "event" && p.time != null) when.push(fmtTime(p.time) + (p.end ? " bis " + fmtTime(p.end) : "") + " Uhr");
       if (p.type === "habit" && p.label) when.push(p.label);
       if (p.type === "mood") when.push(p.level ? cap(MOOD_NAMES[p.level]) : "Wie geht es dir? Tippe auf einen Punkt.");
       if (when.length) t.appendChild(el("span", "when", when.join(", ")));
@@ -631,7 +678,8 @@
       var key = (p.type === "task" || p.type === "event") && p.day ? p.day : todayKey;
       var item = { id: uid(), type: p.type, text: p.text, created: new Date().toISOString() };
       if (p.type === "task") { item.status = "open"; item.prio = prioCount(key) < 3; }
-      if (p.type === "event" && p.time != null) { item.time = p.time; item.dur = p.dur || 60; }
+      if (p.type === "event" && p.title) item.title = p.title;
+      if (p.type === "event" && p.time != null) { item.time = p.time; if (p.end) item.end = p.end; }
       if (p.type === "mood" && p.level) item.level = p.level;
       if (p.type === "habit" && p.label) item.label = p.label;
       if (key === todayKey) item.fresh = true; else { later[key] = true; laterCount++; }
@@ -665,7 +713,7 @@
       b.addEventListener("click", function () { editType = t; renderEditTypes(); });
       box.appendChild(b);
     });
-    $("edit-time-row").hidden = editType !== "event";
+    $("edit-time-row").hidden = editType !== "event"; $("edit-short-row").hidden = editType !== "event";
     $("edit-habit-row").hidden = editType !== "habit";
     var mood = $("edit-mood"); mood.textContent = "";
     $("edit-mood-row").hidden = editType !== "mood";
@@ -678,6 +726,8 @@
     $("edit-habit").value = item.type === "habit" && item.label ? item.label : "";
     $("edit-text").value = item.text;
     $("edit-time").value = item.type === "event" && item.time != null ? fmtTime(item.time) : "";
+    $("edit-end").value = item.type === "event" && item.time != null && item.end != null && item.end < 1440 ? fmtTime(item.end) : "";
+    $("edit-short").value = item.type === "event" && item.title ? item.title : "";
     var del = $("edit-delete"); del.textContent = "Löschen"; del.classList.remove("warn"); del.dataset.armed = "";
     renderEditTypes();
     openSheet("sheet-edit");
@@ -690,12 +740,17 @@
     item.text = text.slice(0, 2000);
     if (item.type !== editType) {
       item.type = editType;
-      delete item.status; delete item.prio; delete item.carried; delete item.time; delete item.dur; delete item.level; delete item.label;
+      delete item.status; delete item.prio; delete item.carried; delete item.time; delete item.end; delete item.dur; delete item.title; delete item.level; delete item.label;
       if (editType === "task") { item.status = "open"; item.prio = prioCount(editing.key) < 3; }
     }
     if (item.type === "event") {
       var v = $("edit-time").value, m = v.match(/^(\d{1,2}):(\d{2})/);
-      if (m) { item.time = +m[1] * 60 + +m[2]; item.dur = item.dur || 60; } else { delete item.time; delete item.dur; }
+      var m2 = $("edit-end").value.match(/^(\d{1,2}):(\d{2})/), end = m2 ? +m2[1] * 60 + +m2[2] : null;
+      delete item.dur;
+      if (m) { item.time = +m[1] * 60 + +m[2]; if (end != null && end > item.time) item.end = end; else delete item.end; }
+      else { delete item.time; delete item.end; }
+      var title = $("edit-short").value.replace(/\s+/g, " ").trim().slice(0, 40);
+      if (title) item.title = title; else delete item.title;
     }
     if (item.type === "mood") { if (editLevel) item.level = editLevel; else delete item.level; }
     if (item.type === "habit") {
