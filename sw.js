@@ -1,5 +1,5 @@
 /* Tageskreis: hält die App ohne Internet nutzbar. Speichert nur die Dateien der App, keine Einträge. */
-var CACHE = "tageskreis-v5";
+var CACHE = "tageskreis-v6";
 var FILES = [
   "./", "index.html", "app.css", "app.js", "manifest.webmanifest",
   "fonts/fonts.css",
@@ -8,8 +8,14 @@ var FILES = [
   "fonts/ibm-plex-mono-latin-400-normal.woff2", "fonts/ibm-plex-mono-latin-500-normal.woff2",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png"
 ];
+/* Immer beim Server nachfragen, ob es eine neuere Datei gibt. Sonst hält der Browser alte Dateien bis zu zehn Minuten fest. */
+function fresh(url) { return fetch(url, { cache: "no-cache" }); }
 self.addEventListener("install", function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) {
+    return Promise.all(FILES.map(function (f) {
+      return fresh(f).then(function (res) { if (!res.ok) throw new Error(f); return c.put(f, res); });
+    }));
+  }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener("activate", function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
@@ -21,7 +27,10 @@ self.addEventListener("fetch", function (e) {
   var req = e.request;
   if (req.method !== "GET" || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(req).then(function (res) {
+    fresh(req.url).then(function (res) {
+      /* Eine umgeleitete Antwort darf nicht als Seite ausgeliefert werden: dann den gewöhnlichen Weg nehmen. */
+      return res.redirected ? fetch(req) : res;
+    }).then(function (res) {
       if (res && res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(req, copy); }); }
       return res;
     }).catch(function () {

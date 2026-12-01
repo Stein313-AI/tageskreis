@@ -5,6 +5,7 @@
   "use strict";
 
   var KEY = "tageskreis.v1";
+  var VERSION = "6"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
   var NS = "http://www.w3.org/2000/svg";
   var WD = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
   var MO = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -1359,8 +1360,21 @@
     renderToday();
     if (!storageOk) notice("Der Speicher dieses Browsers ist gesperrt. Einträge bleiben nur, solange die Seite offen ist.", true);
     if (navigator.storage && navigator.storage.persist) { try { navigator.storage.persist(); } catch (e) {} }
+    $("version").textContent = "Tageskreis · Stufe 3 · Fassung " + VERSION;
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-      window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+      var sw = navigator.serviceWorker, hadWorker = !!sw.controller, swapped = false;
+      window.addEventListener("load", function () { sw.register("sw.js").catch(function () {}); });
+      /* Übernimmt eine neue Fassung, lädt die Seite einmal neu. Ist gerade ein Blatt offen, wartet sie bis zum nächsten Öffnen. */
+      sw.addEventListener("controllerchange", function () {
+        if (!hadWorker || swapped) return;
+        swapped = true;
+        if (document.querySelector(".sheet-wrap:not([hidden])")) notice("Eine neue Fassung ist da. Sie erscheint beim nächsten Öffnen.", true);
+        else location.reload();
+      });
+      /* Kommt die App wieder in den Vordergrund, nach einer neuen Fassung schauen. */
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden && sw.getRegistration) sw.getRegistration().then(function (r) { if (r) r.update(); }).catch(function () {});
+      });
     }
   }
 
