@@ -5,7 +5,7 @@
   "use strict";
 
   var KEY = "tageskreis.v1";
-  var VERSION = "6"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
+  var VERSION = "7"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
   var NS = "http://www.w3.org/2000/svg";
   var WD = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
   var MO = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -1030,15 +1030,90 @@
     if (!storageOk) info += " Achtung: Der Speicher dieses Browsers ist gesperrt, es wird nichts dauerhaft gespeichert.";
     $("settings-info").textContent = info;
     $("settings-actions").hidden = false; $("import-confirm").hidden = true;
+    var fx = $("backup-fixed"), where = $("backup-where");
+    fx.hidden = !canFixedFile(); where.hidden = !backupHandle;
+    fx.textContent = backupHandle ? "Feste Datei lösen" : "Feste Sicherungsdatei wählen";
+    if (backupHandle) where.textContent = "Jede Sicherung überschreibt die Datei " + backupHandle.name + ". Nach jedem Abendrückblick sichert die App von selbst, wenn sie darf.";
   }
+
+  /* ---------- Feste Sicherungsdatei: eine Datei, die jedes Mal überschrieben wird ---------- */
+  var backupHandle = null;
+  function canFixedFile() { return typeof window.showSaveFilePicker === "function" && !!window.indexedDB && !window.TK_PREVIEW; }
+  /* Der Verweis auf die Datei liegt in der Datenbank des Browsers. In localStorage lässt er sich nicht ablegen. */
+  function kv(mode, fn) {
+    return new Promise(function (res, rej) {
+      var open = indexedDB.open("tageskreis", 1);
+      open.onupgradeneeded = function () { open.result.createObjectStore("kv"); };
+      open.onerror = function () { rej(open.error); };
+      open.onsuccess = function () {
+        var db = open.result, tx, rq;
+        try { tx = db.transaction("kv", mode); rq = fn(tx.objectStore("kv")); } catch (e) { db.close(); rej(e); return; }
+        tx.oncomplete = function () { db.close(); res(rq ? rq.result : undefined); };
+        tx.onerror = tx.onabort = function () { db.close(); rej(tx.error); };
+      };
+    });
+  }
+  function loadBackupHandle() {
+    if (!canFixedFile()) return;
+    kv("readonly", function (s) { return s.get("backupFile"); }).then(function (h) { backupHandle = h || null; }, function () { backupHandle = null; });
+  }
+  function backupText(stamp) {
+    var copy = JSON.parse(JSON.stringify(store));
+    copy.lastBackup = stamp;
+    Object.keys(copy.days).forEach(function (k) { copy.days[k].entries.forEach(function (e) { delete e.fresh; }); });
+    return JSON.stringify(copy, null, 1);
+  }
+  /* Schreibt in die feste Datei. mayAsk: Nur nach einem Tipp darf der Browser um Erlaubnis fragen. */
+  function writeBackupFile(mayAsk) {
+    var h = backupHandle, opt = { mode: "readwrite" }, stamp = new Date().toISOString();
+    if (!h) return Promise.reject(new Error("keine Datei"));
+    return Promise.resolve(h.queryPermission ? h.queryPermission(opt) : "granted").then(function (p) {
+      return p !== "granted" && mayAsk && h.requestPermission ? h.requestPermission(opt) : p;
+    }).then(function (p) {
+      if (p !== "granted") throw new Error("keine Erlaubnis");
+      return h.createWritable();
+    }).then(function (w) {
+      return w.write(backupText(stamp)).then(function () { return w.close(); });
+    }).then(function () { store.lastBackup = stamp; save(); });
+  }
+  function chooseBackupFile() {
+    if (backupHandle) {
+      backupHandle = null;
+      kv("readwrite", function (s) { return s["delete"]("backupFile"); }).then(null, function () {});
+      renderSettings(); $("settings-msg").textContent = "Gelöst. Die Datei selbst bleibt liegen. Sicherungen kommen wieder als Download.";
+      return;
+    }
+    var msg = $("settings-msg");
+    window.showSaveFilePicker({ suggestedName: "tageskreis-sicherung.json", types: [{ description: "Tageskreis-Sicherung", accept: { "application/json": [".json"] } }] }).then(function (h) {
+      backupHandle = h;
+      return kv("readwrite", function (s) { return s.put(h, "backupFile"); }).then(function () { return writeBackupFile(true); });
+    }).then(function () {
+      renderSettings(); renderToday(); msg.textContent = "Gesichert in " + backupHandle.name + ". Ab jetzt wird immer diese eine Datei überschrieben.";
+    }, function (err) {
+      if (err && err.name === "AbortError") return; /* Auswahl abgebrochen */
+      backupHandle = null; renderSettings();
+      msg.textContent = "Auf diesem Gerät lässt sich keine feste Datei einrichten. Es bleibt beim Download.";
+    });
+  }
+  /* Nach dem Abendrückblick: still sichern, wenn die Erlaubnis noch gilt. Sonst geschieht nichts. */
+  function autoBackup() { if (backupHandle) writeBackupFile(false).then(function () { renderToday(); }, function () {}); }
   function openSettings() { $("settings-msg").textContent = ""; renderSettings(); openSheet("sheet-settings"); }
   function exportBackup() {
     if (window.TK_PREVIEW) { $("settings-msg").textContent = "In dieser Vorschau lässt sich keine Datei speichern. In der richtigen App geht es."; return; }
+    if (backupHandle) {
+      writeBackupFile(true).then(function () {
+        renderSettings(); renderToday(); $("settings-msg").textContent = "Gesichert in " + backupHandle.name + ".";
+      }, function () {
+        downloadBackup(); $("settings-msg").textContent = "Die feste Datei ließ sich gerade nicht schreiben. Die Sicherung liegt deshalb bei deinen Downloads.";
+      });
+      return;
+    }
+    downloadBackup();
+  }
+  function downloadBackup() {
     try {
-      var copy = JSON.parse(JSON.stringify(store));
-      copy.lastBackup = new Date().toISOString();
-      Object.keys(copy.days).forEach(function (k) { copy.days[k].entries.forEach(function (e) { delete e.fresh; }); });
-      var blob = new Blob([JSON.stringify(copy, null, 1)], { type: "application/json" });
+      var copy = { lastBackup: new Date().toISOString() };
+      var blob = new Blob([backupText(copy.lastBackup)], { type: "application/json" });
       var url = URL.createObjectURL(blob), a = document.createElement("a");
       a.href = url; a.download = "tageskreis-sicherung-" + keyOf(new Date()) + ".json";
       document.body.appendChild(a); a.click(); a.remove();
@@ -1216,7 +1291,7 @@
     if (eve.step === 3 && dir > 0) {
       eveState().done = new Date().toISOString();
       var hr = new Date().getHours();
-      save(); finishSheet(); notice("Rückblick gespeichert." + (hr >= 18 || hr < 5 ? " Gute Nacht." : ""));
+      save(); autoBackup(); finishSheet(); notice("Rückblick gespeichert." + (hr >= 18 || hr < 5 ? " Gute Nacht." : ""));
       return;
     }
     if (eve.step === 1 && dir < 0) { save(); finishSheet(); return; }
@@ -1344,6 +1419,8 @@
     $("ai-check").addEventListener("click", function () { checkAi(aiKey(), false); });
     $("ai-remove").addEventListener("click", removeAi);
     $("backup-export").addEventListener("click", exportBackup);
+    $("backup-fixed").addEventListener("click", chooseBackupFile);
+    loadBackupHandle();
     $("backup-import").addEventListener("click", function () { $("backup-file").value = ""; $("backup-file").click(); });
     $("backup-file").addEventListener("change", function () { readImport(this.files && this.files[0]); });
     $("import-yes").addEventListener("click", applyImport);

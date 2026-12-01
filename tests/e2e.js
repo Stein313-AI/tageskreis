@@ -25,6 +25,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   const txt = (p, sel) => p.$eval(sel, e => e.textContent.trim());
   const texts = (p, sel) => p.$$eval(sel, l => l.map(e => e.textContent.trim()));
   const overflow = p => p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  const waitText = async (pg, sel, part) => { let m = ''; for (let i = 0; i < 60 && !m.includes(part); i++) { await new Promise(r => setTimeout(r, 50)); m = await pg.$eval(sel, e => e.textContent.trim()); } return m; };
 
   console.log('Tag 1, 11:20');
   let p = await open('2026-12-01T11:20:00+01:00');
@@ -108,6 +109,29 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   await p.setInputFiles('#backup-file', file);
   let msg = ''; for (let i = 0; i < 40 && !msg.includes('keine Tageskreis-Sicherung'); i++) { await new Promise(r => setTimeout(r, 50)); msg = await txt(p, '#settings-msg'); }
   ok(msg.includes('keine Tageskreis-Sicherung'), 'fremde Datei wird abgelehnt');
+
+  /* Feste Sicherungsdatei: Die Dateiauswahl des Geräts ist hier durch eine Datei im Browser-Speicher nachgestellt */
+  await p.evaluate(() => { window.showSaveFilePicker = async () => (await navigator.storage.getDirectory()).getFileHandle('tageskreis-sicherung.json', { create: true }); });
+  const fixedFile = () => p.evaluate(async () => JSON.parse(await (await (await (await navigator.storage.getDirectory()).getFileHandle('tageskreis-sicherung.json')).getFile()).text()));
+  await p.click('#sheet-settings [data-close]:visible'); await p.click('#open-settings');
+  ok(await txt(p, '#backup-fixed') === 'Feste Sicherungsdatei wählen' && !(await p.isVisible('#backup-where')), 'feste Datei wird angeboten');
+  await p.click('#backup-fixed');
+  ok((await waitText(p, '#settings-msg', 'Gesichert in')).includes('tageskreis-sicherung.json') && await p.isVisible('#backup-where'), 'feste Datei gewählt und gleich gesichert');
+  const first = await fixedFile();
+  ok(first.version === 1 && Object.keys(first.days).join() === '2026-12-02', 'feste Datei enthält die Einträge');
+  await p.clock.runFor(5000);
+  let gotDownload = false; p.once('download', () => { gotDownload = true; });
+  await p.click('#backup-export');
+  await waitText(p, '#settings-msg', 'Gesichert in tageskreis-sicherung.json.');
+  ok(!gotDownload && (await fixedFile()).lastBackup > first.lastBackup, 'Sicherung überschreibt die eine Datei, ohne Download');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/20-feste-datei.png' });
+  await p.reload(); await p.waitForSelector('#ring svg');
+  await p.evaluate(() => { window.showSaveFilePicker = async () => { throw new Error('darf nicht noch einmal gefragt werden'); }; });
+  await p.click('#open-settings');
+  ok(await txt(p, '#backup-fixed') === 'Feste Datei lösen' && (await txt(p, '#backup-where')).includes('tageskreis-sicherung.json'), 'die Wahl bleibt nach neuem Laden erhalten');
+  await p.click('#backup-fixed');
+  ok(await txt(p, '#backup-fixed') === 'Feste Sicherungsdatei wählen' && (await txt(p, '#settings-msg')).includes('Gelöst'), 'feste Datei lässt sich wieder lösen');
+  await p.click('#sheet-settings [data-close]:visible');
 
   console.log('Claude');
   /* Nachgestellte Antworten von Claude. calls merkt sich, was die App wirklich abschickt. */

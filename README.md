@@ -2,7 +2,7 @@
 
 Ein ruhiges Bullet Journal als Web-App für das Handy. Alle Einträge bleiben im Speicher des Geräts.
 
-Stand: Stufe 3 (Tagesseite mit Tageskreis, Einträge, Mitnehmen offener Aufgaben, Sicherung als Datei, ohne Internet nutzbar; auf Wunsch ordnet Claude das Diktat ein und erkennt dabei auch Stimmung und Gewohnheiten; Abendrückblick in drei Schritten mit Stimmung, Gewohnheiten, drei Zeilen und einer Frage).
+Stand: Stufe 3 (Tagesseite mit Tageskreis, Einträge, Mitnehmen offener Aufgaben, Sicherung als Datei (auf Wunsch immer dieselbe feste Datei, die überschrieben wird), ohne Internet nutzbar; auf Wunsch ordnet Claude das Diktat ein und erkennt dabei auch Stimmung und Gewohnheiten; Abendrückblick in drei Schritten mit Stimmung, Gewohnheiten, drei Zeilen und einer Frage).
 
 ## Claude und der Schlüssel
 
