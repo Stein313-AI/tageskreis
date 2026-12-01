@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.anthropic.com; img-src 'self' data:; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Tageskreis</title>
 <meta name="description" content="Ein ruhiges Bullet Journal für den Tag.">
 <meta name="theme-color" content="#f3f4f1" media="(prefers-color-scheme: light)">
@@ -45,7 +46,10 @@
     </details>
 
     <p class="soft center" id="notice" role="status" aria-live="polite"></p>
-    <button class="link-btn" id="open-settings" type="button">Sicherung</button>
+    <div class="foot">
+      <button class="link-btn" id="open-settings" type="button">Sicherung</button>
+      <button class="link-btn" id="open-ai" type="button">Claude einrichten</button>
+    </div>
   </main>
 </div>
 
@@ -68,7 +72,7 @@
     </div>
     <div class="sheet-part" id="entry-step-2" hidden>
       <ul class="sorted" id="sorted"></ul>
-      <p class="soft center">Tippe auf die Art, um sie zu ändern.</p>
+      <p class="soft center" id="sorted-hint" role="status">Tippe auf die Art, um sie zu ändern.</p>
       <div class="btns">
         <button class="btn quiet" id="entry-back" type="button">Zurück</button>
         <button class="btn primary" id="entry-accept" type="button">Übernehmen</button>
@@ -86,6 +90,13 @@
     <label class="time-row" id="edit-time-row" hidden>
       <span>Uhrzeit</span>
       <input type="time" id="edit-time">
+    </label>
+    <div class="time-row" id="edit-mood-row" hidden>
+      <span id="edit-mood"></span>
+    </div>
+    <label class="time-row" id="edit-habit-row" hidden>
+      <span>Gewohnheit</span>
+      <input type="text" id="edit-habit" maxlength="40" placeholder="zum Beispiel Lesen" autocomplete="off">
     </label>
     <div class="btns">
       <button class="btn quiet" id="edit-delete" type="button">Löschen</button>
@@ -126,15 +137,29 @@
       <button class="btn quiet" id="import-no" type="button">Abbrechen</button>
     </div>
     <p class="soft center" id="settings-msg" role="status"></p>
-    <p class="soft center">Tageskreis · Stufe 1</p>
+    <p class="soft center">Tageskreis · Stufe 2</p>
+  </div>
+</div>
+
+<!-- Claude -->
+<div class="sheet-wrap" id="sheet-ai" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="ai-title">
+    <p class="serif center" id="ai-title">Claude</p>
+    <p class="center" id="ai-info"></p>
+    <div class="choices" id="ai-new">
+      <input class="field" type="password" id="ai-key" aria-label="Schlüssel für Claude" placeholder="Schlüssel einfügen" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button class="btn primary" id="ai-save" type="button">Speichern und prüfen</button>
+      <button class="btn quiet" data-close type="button">Schließen</button>
+    </div>
+    <div class="choices" id="ai-has" hidden>
+      <button class="btn" id="ai-check" type="button">Verbindung prüfen</button>
+      <button class="btn" id="ai-remove" type="button">Schlüssel entfernen</button>
+      <button class="btn quiet" data-close type="button">Schließen</button>
+    </div>
+    <p class="soft center" id="ai-msg" role="status"></p>
   </div>
 </div>
 <!-- APP:END -->
 <script src="app.js"></script>
-<script>
-if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
-  window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
-}
-</script>
 </body>
 </html>

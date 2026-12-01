@@ -1,7 +1,10 @@
-/* Durchlauf der Tagesseite im simulierten Handy-Browser. Start: node tests/e2e.js (ein lokaler Server auf Port 8765 muss laufen). */
+/* Durchlauf im simulierten Handy-Browser. Start: node tests/e2e.js (ein lokaler Server auf Port 8765 muss laufen, anderer Port über PORT).
+   Claude wird dabei nie wirklich aufgerufen: Die Antworten sind nachgestellt, der Schlüssel ist ein erfundener Testwert. */
 const { chromium } = require('playwright');
 const fs = require('fs');
-const URL_ = 'http://localhost:8765/';
+const URL_ = 'http://localhost:' + (process.env.PORT || 8765) + '/';
+const API = 'https://api.anthropic.com/v1/messages';
+const TEST_KEY = 'nur-ein-testwert-kein-echter-schluessel';
 const SHOTS = process.env.SHOTS || '';
 let failed = 0;
 function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed++; console.log('  FAIL ' + name); } }
@@ -12,7 +15,8 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   async function open(time) {
     const p = await ctx.newPage();
     p.on('pageerror', e => errs.push(String(e)));
-    p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+    /* Die nachgestellten Ausfälle von Claude (401, 500) meldet der Browser selbst; sie sind hier gewollt. */
+    p.on('console', m => { if (m.type() === 'error' && !/status of (401|500)/.test(m.text())) errs.push(m.text()); });
     await p.clock.install({ time: new Date(time) });
     await p.goto(URL_);
     await p.waitForSelector('#ring svg');
@@ -85,7 +89,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   await p.click('#open-settings');
   if (SHOTS) await p.screenshot({ path: SHOTS + '/5-sicherung.png' });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#backup-export')]);
-  const file = '/tmp/claude-0/-home-user/01f1ea47-a113-5665-9a50-826b7b5c7194/scratchpad/sicherung-test.json';
+  const file = require('path').join(require('os').tmpdir(), 'tageskreis-test-sicherung.json');
   await dl.saveAs(file);
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
   ok(dl.suggestedFilename() === 'tageskreis-sicherung-2026-12-02.json', 'Dateiname: ' + dl.suggestedFilename());
@@ -105,12 +109,148 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   let msg = ''; for (let i = 0; i < 40 && !msg.includes('keine Tageskreis-Sicherung'); i++) { await new Promise(r => setTimeout(r, 50)); msg = await txt(p, '#settings-msg'); }
   ok(msg.includes('keine Tageskreis-Sicherung'), 'fremde Datei wird abgelehnt');
 
+  console.log('Claude');
+  /* Nachgestellte Antworten von Claude. calls merkt sich, was die App wirklich abschickt. */
+  const calls = [];
+  let mode = 'ok';
+  const answer = entries => ({ id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
+    content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: JSON.stringify({ entries }) }], usage: { input_tokens: 1, output_tokens: 1 } });
+  const E = (type, text, o) => Object.assign({ type, text, date: null, time: null, duration_min: null, mood_level: null, habit: null }, o || {});
+  await ctx.route(API, async route => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
+    calls.push({ headers: req.headers(), body: JSON.parse(req.postData()) });
+    const cors = { 'access-control-allow-origin': '*' };
+    const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
+    if (mode === 'hang') return; /* nie antworten */
+    if (mode === '401') return json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+    if (mode === '500') return json(500, { type: 'error', error: { type: 'api_error', message: 'Internal server error' } });
+    if (mode === 'refusal') return json(200, { type: 'message', role: 'assistant', stop_reason: 'refusal', content: [] });
+    if (mode === 'kaputt') return json(200, { type: 'message', role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'kein JSON' }] });
+    const dictated = calls[calls.length - 1].body.messages[0].content;
+    if (dictated.includes('Zahnarzt')) return json(200, answer([E('event', 'Zahnarzt', { date: '2026-12-03', time: '09:00' }), E('mood', 'Müde', { mood_level: 2 })]));
+    return json(200, answer([
+      E('habit', '20 Minuten gelaufen', { habit: 'laufen' }),
+      E('mood', 'Ziemlich gestresst wegen der Klausur', { mood_level: 2 }),
+      E('event', 'Lerngruppe', { date: '2026-12-04', time: '16:00', duration_min: 120 }),
+      E('task', 'Skript ausdrucken', { date: '2026-12-01' }),
+      E('idea', 'Karteikarten für Statistik'),
+      E('quatsch', 'Unbekannte Art wird zur Notiz', { time: '99:99', mood_level: 9 })
+    ]));
+  });
+  const waitMsg = async (sel, part) => { let m = ''; for (let i = 0; i < 60 && !m.includes(part); i++) { await new Promise(r => setTimeout(r, 50)); m = await txt(p, sel); } return m; };
+
+  await p.goto(URL_); await p.waitForSelector('#ring svg');
+  ok(await txt(p, '#open-ai') === 'Claude einrichten', 'ohne Schlüssel heißt der Verweis Claude einrichten');
+  await p.click('#open-ai');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/8-claude-leer.png' });
+  await p.fill('#ai-key', 'zu kurz'); await p.click('#ai-save');
+  ok((await txt(p, '#ai-msg')).includes('vollständigen Schlüssel') && calls.length === 0, 'zu kurzer Schlüssel wird nicht abgeschickt');
+  mode = '401';
+  await p.fill('#ai-key', TEST_KEY); await p.click('#ai-save');
+  ok((await waitMsg('#ai-msg', 'nicht angenommen')).includes('nicht gespeichert'), 'abgelehnter Schlüssel wird nicht gespeichert');
+  ok(await p.evaluate(() => localStorage.getItem('tageskreis.schluessel')) === null, 'Speicher bleibt ohne Schlüssel');
+  mode = 'ok';
+  await p.fill('#ai-key', '  ' + TEST_KEY + '  '); await p.click('#ai-save');
+  ok((await waitMsg('#ai-msg', 'Verbindung steht')).includes('Verbindung steht'), 'Schlüssel gespeichert und geprüft');
+  const c = calls[calls.length - 1];
+  ok(c.headers['x-api-key'] === TEST_KEY && c.headers['anthropic-version'] === '2026-10-21' && c.headers['anthropic-dangerous-direct-browser-access'] === 'true', 'Kopfzeilen der Anfrage stimmen');
+  ok(c.body.model === 'claude-haiku-5-5' && c.body.output_config.format.type === 'json_schema' && c.body.output_config.effort === 'low' && !('temperature' in c.body), 'Modell und Antwortform stimmen');
+  ok(await p.inputValue('#ai-key') === '' && await p.isVisible('#ai-has'), 'Eingabefeld ist geleert, Blatt zeigt den verbundenen Zustand');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/9-claude-verbunden.png' });
+  await p.click('#sheet-ai [data-close]:visible');
+  ok(await txt(p, '#open-ai') === 'Claude', 'mit Schlüssel heißt der Verweis Claude');
+
+  await p.click('#open-entry');
+  const said = 'Ich war heute 20 Minuten laufen und bin ziemlich gestresst wegen der Klausur. Freitag um 16 Uhr Lerngruppe bis 18 Uhr. Ich muss noch das Skript ausdrucken. Karteikarten für Statistik wären eine Idee.';
+  await p.fill('#entry-text', said);
+  await p.click('#entry-sort');
+  await p.waitForSelector('#entry-step-2:not([hidden])');
+  const sent = calls[calls.length - 1].body;
+  ok(sent.messages.length === 1 && sent.messages[0].content.includes(said) && sent.messages[0].content.includes('2026-12-02'), 'geschickt werden Diktat und Datum');
+  ok(!JSON.stringify(sent).includes('Folien') && !JSON.stringify(sent).includes('Anna'), 'gespeicherte Einträge gehen nicht mit');
+  ok((await texts(p, '#sorted li .chip')).join(',') === 'Gewohnheit,Stimmung,Termin,Aufgabe,Idee,Notiz', 'Claude-Einordnung: ' + (await texts(p, '#sorted li .chip')).join(','));
+  ok((await txt(p, '#sorted-hint')).startsWith('Von Claude eingeordnet'), 'Hinweis nennt Claude');
+  ok((await texts(p, '#sorted li .when')).join('|') === 'Laufen|Eher schlecht|Freitag, 4. Dezember, 16:00 Uhr', 'Zusatzzeilen: ' + (await texts(p, '#sorted li .when')).join('|'));
+  ok(await p.$$eval('#sorted .dot.on', l => l.length) === 2, 'Stimmung zeigt zwei gefüllte Punkte');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/10-claude-einordnung.png' });
+  await p.click('#sorted .dot:nth-child(3)');
+  ok(await p.$$eval('#sorted .dot.on', l => l.length) === 3, 'Stufe lässt sich vor dem Übernehmen ändern');
+  await p.click('#entry-accept');
+  let day = await p.evaluate(() => JSON.parse(localStorage.getItem('tageskreis.v1')).days);
+  const today = day['2026-12-02'].entries, fri = (day['2026-12-04'] || { entries: [] }).entries;
+  ok(today.some(e => e.type === 'mood' && e.level === 3) && today.some(e => e.type === 'habit' && e.label === 'Laufen'), 'Stimmung und Gewohnheit sind gespeichert');
+  ok(fri.length === 1 && fri[0].type === 'event' && fri[0].time === 960 && fri[0].dur === 120, 'Termin steht am Freitag mit Dauer');
+  ok(today.some(e => e.type === 'task' && e.text === 'Skript ausdrucken'), 'Aufgabe mit heutigem Datum bleibt heute');
+  ok(today.some(e => e.type === 'note' && e.text.startsWith('Unbekannte Art') && !('time' in e) && !('level' in e)), 'Unbekanntes wird zur Notiz, Unsinn fällt weg');
+  await p.clock.runFor(2000);
+  await p.evaluate(() => { document.getElementById('rest-box').open = true; });
+  ok(await p.$$eval('#rest .mini i.on', l => l.length) === 3, 'Tagesseite zeigt die Stimmung als Punkte');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/11-heute-mit-stimmung.png', fullPage: true });
+  ok(await overflow(p) === 0, 'kein seitliches Scrollen');
+
+  /* Ändern: Stimmung umstellen, Gewohnheit umbenennen */
+  await p.click('#rest .row-main:has(.mini)');
+  ok(await p.isVisible('#edit-mood-row') && !(await p.isVisible('#edit-time-row')), 'Ändern zeigt die Punkte');
+  await p.click('#edit-mood .dot:nth-child(5)'); await p.click('#edit-save');
+  ok(await p.$$eval('#rest .mini i.on', l => l.length) === 5, 'Stufe geändert');
+  await p.click('#rest .row-main:has-text("20 Minuten gelaufen")');
+  await p.fill('#edit-habit', 'Joggen'); await p.click('#edit-save');
+  day = await p.evaluate(() => JSON.parse(localStorage.getItem('tageskreis.v1')).days['2026-12-02'].entries);
+  ok(day.some(e => e.type === 'habit' && e.label === 'Joggen'), 'Name der Gewohnheit geändert');
+
+  /* Wenn Claude ausfällt, ordnet die einfache Regel ein */
+  for (const [m, part] of [['500', 'überlastet'], ['refusal', 'nicht eingeordnet'], ['kaputt', 'nicht lesbar'], ['401', 'nicht angenommen']]) {
+    mode = m;
+    await p.click('#open-entry');
+    await p.fill('#entry-text', 'Ich fühle mich heute richtig gut. Ich muss Milch kaufen.');
+    await p.click('#entry-sort');
+    await p.waitForSelector('#entry-step-2:not([hidden])');
+    const hint = await txt(p, '#sorted-hint');
+    ok(hint.includes(part) && hint.includes('einfach eingeordnet') && (await texts(p, '#sorted li .chip')).join(',') === 'Stimmung,Aufgabe', 'Ausfall ' + m + ': ' + hint);
+    if (m === '500') ok(await p.$$eval('#sorted .dot.on', l => l.length) === 5, 'einfache Regel schätzt die Stufe');
+    await p.click('#entry-back'); await p.click('#sheet-entry [data-close]:visible');
+  }
+  mode = 'hang';
+  await p.click('#open-entry'); await p.click('#entry-sort');
+  ok(await p.isDisabled('#entry-sort') && (await txt(p, '#entry-sort')).includes('Claude ordnet ein'), 'während des Wartens ist der Knopf gesperrt');
+  for (let i = 0; i < 40 && calls[calls.length - 1].body.messages[0].content.indexOf('Milch') < 0; i++) await new Promise(r => setTimeout(r, 50));
+  await p.clock.runFor(21000);
+  await p.waitForSelector('#entry-step-2:not([hidden])');
+  ok((await txt(p, '#sorted-hint')).includes('zu lange gebraucht'), 'nach 20 Sekunden ohne Antwort übernimmt die einfache Regel');
+  await p.click('#entry-back');
+  const before = calls.length;
+  await p.click('#entry-sort'); await p.click('#sheet-entry [data-close]:visible');
+  await p.click('#open-entry');
+  ok(!(await p.isDisabled('#entry-sort')) && await p.isVisible('#entry-step-1'), 'Schließen bricht das Warten ab');
+  await ctx.setOffline(true);
+  await p.click('#entry-sort');
+  ok((await txt(p, '#sorted-hint')).includes('Keine Verbindung') && calls.length <= before + 1, 'ohne Netz wird gar nicht erst gefragt');
+  await ctx.setOffline(false);
+  await p.click('#entry-back'); await p.fill('#entry-text', ''); await p.click('#sheet-entry [data-close]:visible');
+  mode = 'ok';
+
+  /* Der Schlüssel bleibt aus Sicherung und Einträgen heraus */
+  await p.click('#open-settings');
+  const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('#backup-export')]);
+  await dl2.saveAs(file);
+  ok(!fs.readFileSync(file, 'utf8').includes(TEST_KEY), 'Sicherung enthält den Schlüssel nicht');
+  ok(!(await p.evaluate(() => localStorage.getItem('tageskreis.v1'))).includes(TEST_KEY), 'Einträge enthalten den Schlüssel nicht');
+  await p.click('#sheet-settings [data-close]:visible');
+  await p.click('#open-ai'); await p.click('#ai-check');
+  ok((await waitMsg('#ai-msg', 'Verbindung steht')).includes('Verbindung steht'), 'Verbindung prüfen');
+  await p.click('#ai-remove'); await p.click('#ai-remove');
+  ok(await p.evaluate(() => localStorage.getItem('tageskreis.schluessel')) === null && await p.isVisible('#ai-new'), 'Schlüssel entfernt nach zweitem Tipp');
+  await p.click('#sheet-ai [data-close]:visible');
+  await ctx.unroute(API);
+  fs.unlinkSync(file);
+
   console.log('Ohne Internet');
   await p.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   await p.reload(); await p.waitForSelector('#ring svg');
   await ctx.setOffline(true);
   await p.reload(); await p.waitForSelector('#ring svg');
-  ok(await txt(p, '#date') === '2. Dezember' && (await texts(p, '#three .txt')).length === 2, 'App und Einträge laden ohne Netz');
+  ok(await txt(p, '#date') === '2. Dezember' && (await texts(p, '#three .txt')).length === 3, 'App und Einträge laden ohne Netz');
   ok(await p.evaluate(() => document.fonts.check('16px Figtree')), 'Schrift lädt ohne Netz');
   await ctx.setOffline(false);
   if (SHOTS) {

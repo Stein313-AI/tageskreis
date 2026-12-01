@@ -105,6 +105,22 @@ textarea {
 .time-row { display: flex; align-items: center; justify-content: center; gap: 0.75rem; color: var(--muted); font-size: 0.9rem; }
 .time-row input { background: var(--surface); border: 1px solid var(--line); border-radius: 0.6rem; padding: 0.4rem 0.6rem; color: var(--ink); }
 
+.field { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0.7rem 1.1rem; text-align: center; }
+.time-row input[type="text"] { min-width: 0; width: 11rem; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+
+/* Stimmung: fünf Punkte, gefüllt bis zur gewählten Stufe */
+.dots { display: flex; gap: 0.15rem; margin: 0.2rem 0 0 -0.55rem; }
+.dot { width: 2.25rem; height: 2.25rem; border: 0; background: none; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+.dot::before { content: ""; width: 0.9rem; height: 0.9rem; border-radius: 50%; border: 1.5px solid var(--trace); }
+.dot.on::before { background: var(--accent); border-color: var(--accent); }
+.time-row .dots { margin: 0; }
+.mini { display: flex; gap: 0.3rem; margin-top: 0.35rem; }
+.mini i { width: 0.4rem; height: 0.4rem; border-radius: 50%; border: 1px solid var(--trace); }
+.mini i.on { background: var(--muted); border-color: var(--muted); }
+.row .when { display: block; font-size: 0.8rem; color: var(--muted); }
+
 /* Unten */
 .bar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
