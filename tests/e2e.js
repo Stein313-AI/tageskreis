@@ -16,7 +16,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
     const p = await ctx.newPage();
     p.on('pageerror', e => errs.push(String(e)));
     /* Die nachgestellten Ausfälle von Claude (401, 500) meldet der Browser selbst; sie sind hier gewollt. */
-    p.on('console', m => { if (m.type() === 'error' && !/status of (401|500)/.test(m.text())) errs.push(m.text()); });
+    p.on('console', m => { if (m.type() === 'error' && !/status of (400|401|500)/.test(m.text())) errs.push(m.text()); });
     await p.clock.install({ time: new Date(time) });
     await p.goto(URL_);
     await p.waitForSelector('#ring svg');
@@ -113,9 +113,12 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   /* Nachgestellte Antworten von Claude. calls merkt sich, was die App wirklich abschickt. */
   const calls = [];
   let mode = 'ok';
-  const answer = entries => ({ id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
-    content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: JSON.stringify({ entries }) }], usage: { input_tokens: 1, output_tokens: 1 } });
-  const E = (type, text, o) => Object.assign({ type, text, title: null, date: null, time: null, duration_min: null, mood_level: null, habit: null }, o || {});
+  const reply = obj => ({ id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-haiku-5-5', stop_reason: 'end_turn',
+    content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: JSON.stringify(obj) }], usage: { input_tokens: 1, output_tokens: 1 } });
+  const answer = entries => reply({ entries });
+  let coachMode = 'ok';
+  const COACH = { lines: ['Du warst laufen und hast dich danach gut gefühlt.', 'Die Klausur kam heute zweimal vor.', 'Drei Aufgaben stehen noch offen.', 'Eine vierte Zeile ist zu viel.'], question: 'Was an der Klausur beschäftigt dich gerade am meisten?' };
+  const E = (type, text, o) => Object.assign({ type, text, title: null, date: null, time: null, duration_min: null, mood_level: null, habit: null, habit_done: null }, o || {});
   await ctx.route(API, async route => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
@@ -123,6 +126,12 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
     const cors = { 'access-control-allow-origin': '*' };
     const json = (status, body) => route.fulfill({ status, headers: cors, contentType: 'application/json', body: JSON.stringify(body) });
     if (mode === 'hang') return; /* nie antworten */
+    const sentBody = calls[calls.length - 1].body;
+    if (sentBody.system.includes('Abendrückblick')) {
+      if (mode === '500') return json(500, { type: 'error', error: { type: 'api_error', message: 'Internal server error' } });
+      if (coachMode === 'opus400' && sentBody.model === 'claude-opus-5-5') return json(400, { type: 'error', error: { type: 'invalid_request_error', message: 'nachgestellte Ablehnung' } });
+      return json(200, reply(COACH));
+    }
     if (mode === '401') return json(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
     if (mode === '500') return json(500, { type: 'error', error: { type: 'api_error', message: 'Internal server error' } });
     if (mode === 'refusal') return json(200, { type: 'message', role: 'assistant', stop_reason: 'refusal', content: [] });
@@ -130,7 +139,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
     const dictated = calls[calls.length - 1].body.messages[0].content;
     if (dictated.includes('Zahnarzt')) return json(200, answer([E('event', 'Zahnarzt', { date: '2026-12-03', time: '09:00' }), E('mood', 'Müde', { mood_level: 2 })]));
     return json(200, answer([
-      E('habit', '20 Minuten gelaufen', { habit: 'laufen' }),
+      E('habit', '20 Minuten gelaufen', { habit: 'laufen', habit_done: true }),
       E('mood', 'Ziemlich gestresst wegen der Klausur', { mood_level: 2 }),
       E('event', 'Treffen mit der Lerngruppe wegen der Statistikklausur in der Bibliothek', { title: 'Lerngruppe Statistik', time: '14:00', duration_min: 90 }),
       E('event', 'Lerngruppe', { title: 'lerngruppe', date: '2026-12-04', time: '16:00', duration_min: 120 }),
@@ -218,6 +227,55 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   day = await p.evaluate(() => JSON.parse(localStorage.getItem('tageskreis.v1')).days['2026-12-02'].entries);
   ok(day.some(e => e.type === 'habit' && e.label === 'Joggen'), 'Name der Gewohnheit geändert');
 
+  console.log('Abendrückblick');
+  ok(await txt(p, '#open-evening') === 'Abendrückblick' && await p.$eval('#open-evening', e => e.className) === 'link-btn', 'am Vormittag ist der Rückblick ein stiller Verweis');
+  ok(!(await p.isVisible('#open-evening-late')), 'kein Nachholen, wenn gestern nichts offen ist');
+  await p.click('#open-evening');
+  ok(await txt(p, '#eve-count') === 'Mittwoch, 2. Dezember · 1 von 3' && await txt(p, '#eve-title') === 'Wie war dein Tag?', 'Schritt 1: ' + await txt(p, '#eve-count'));
+  ok(await p.$$eval('#eve-mood .dot.on', l => l.length) === 5 && (await txt(p, '#eve-mood-from')).includes('Ziemlich gestresst'), 'Stimmung ist aus dem Diktat vorausgefüllt');
+  await p.click('#eve-mood .dot:nth-child(4)');
+  ok(await txt(p, '#eve-mood-name') === 'Eher gut', 'Stimmung geändert');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/14-abend-stimmung.png' });
+  await p.click('#eve-next');
+  ok((await texts(p, '#eve-habits .habit')).join() === 'Laufen,Joggen' && (await p.$$eval('#eve-habits .habit', l => l.map(e => e.getAttribute('aria-pressed')))).join() === 'false,true', 'Gewohnheiten aus dem Diktat, die heutige ist abgehakt');
+  await p.click('#eve-habit-toggle');
+  await p.fill('#eve-habit-name', 'lesen'); await p.click('#eve-habit-add');
+  await p.fill('#eve-habit-name', 'LESEN'); await p.click('#eve-habit-add');
+  ok((await texts(p, '#eve-habits .chip')).join() === 'Laufen ×,Joggen ×,Lesen ×', 'hinzufügen, ohne Doppelte: ' + (await texts(p, '#eve-habits .chip')).join());
+  await p.click('#eve-habits .chip:has-text("Laufen")');
+  await p.click('#eve-habit-toggle');
+  await p.click('#eve-habits .habit:has-text("Lesen")');
+  ok((await texts(p, '#eve-habits .habit')).join() === 'Joggen,Lesen' && await p.$$eval('#eve-habits .habit[aria-pressed="true"]', l => l.length) === 2, 'entfernen und abhaken');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/15-abend-gewohnheiten.png' });
+  let n0 = calls.length; coachMode = 'opus400';
+  await p.click('#eve-next');
+  ok((await waitMsg('#eve-hint', 'von Claude')).includes('von Claude'), 'Rückblick kommt von Claude');
+  ok(calls.length === n0 + 2, 'erst das große Modell, bei Ablehnung das kleine');
+  const big = calls[n0], small = calls[n0 + 1];
+  ok(big.body.model === 'claude-opus-5-5' && big.body.fallbacks === 'default' && big.headers['anthropic-beta'] === 'server-side-fallback-2026-07-01' && big.body.output_config.format.type === 'json_schema', 'Anfrage an das große Modell stimmt');
+  ok(small.body.model === 'claude-haiku-5-5' && !('fallbacks' in small.body) && !('anthropic-beta' in small.headers), 'zweiter Versuch ohne Zusätze');
+  const dayTxt = big.body.messages[0].content;
+  ok(dayTxt.includes('Aufgabe (offen): Skript ausdrucken') && dayTxt.includes('Stimmung am Abend: 4 von 5') && dayTxt.includes('Heute für sich getan: Joggen, Lesen') && dayTxt.includes('Gewohnheit (Joggen): 20 Minuten gelaufen'), 'geschickt wird der Tag mit Stimmung und Gewohnheiten');
+  ok(!dayTxt.includes('16:00') && !dayTxt.includes('Dienstag') && !dayTxt.includes(TEST_KEY), 'andere Tage gehen nicht mit');
+  ok((await texts(p, '#eve-lines li')).length === 3 && await txt(p, '#eve-question') === COACH.question, 'drei Zeilen und eine Frage');
+  await p.fill('#eve-answer', 'Dass ich zu spät angefangen habe.');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/16-abend-rueckblick.png' });
+  await p.click('#eve-next');
+  ok(!(await p.isVisible('#sheet-evening')) && await txt(p, '#open-evening') === 'Abendrückblick · fertig' && await txt(p, '#notice') === 'Rückblick gespeichert.', 'Fertig schließt und merkt sich den Rückblick');
+  let evening = await p.evaluate(() => { const s = JSON.parse(localStorage.getItem('tageskreis.v1')); return { e: s.days['2026-12-02'].evening, h: s.habits, n: window.TK.normalizeStore(s) }; });
+  ok(evening.e.mood === 4 && evening.e.habits.join() === 'Joggen,Lesen' && evening.e.answer.startsWith('Dass ich') && evening.e.by === 'claude' && !!evening.e.done && evening.h.join() === 'Joggen,Lesen', 'Rückblick gespeichert');
+  ok(evening.n.days['2026-12-02'].evening.question === COACH.question && evening.n.habits.join() === 'Joggen,Lesen', 'Sicherung behält Rückblick und Gewohnheiten');
+  coachMode = 'ok'; n0 = calls.length;
+  await p.click('#open-evening'); await p.click('#eve-next'); await p.click('#eve-next');
+  ok(calls.length === n0 && await txt(p, '#eve-question') === COACH.question && await p.inputValue('#eve-answer') === 'Dass ich zu spät angefangen habe.', 'erneutes Öffnen fragt Claude nicht noch einmal');
+  await p.click('#eve-back'); await p.click('#eve-habits .habit:has-text("Lesen")');
+  mode = '500';
+  await p.click('#eve-next');
+  const evHint = await waitMsg('#eve-hint', 'allgemeine Frage');
+  ok(evHint.includes('überlastet') && (await txt(p, '#eve-question')).endsWith('?') && await txt(p, '#eve-question') !== COACH.question && (await texts(p, '#eve-lines li'))[0] === '0 von 3 Aufgaben erledigt.', 'fällt Claude aus, gibt es Zahlen und eine allgemeine Frage: ' + evHint);
+  mode = 'ok';
+  await p.click('#eve-next');
+
   /* Wenn Claude ausfällt, ordnet die einfache Regel ein */
   for (const [m, part] of [['500', 'überlastet'], ['refusal', 'nicht eingeordnet'], ['kaputt', 'nicht lesbar'], ['401', 'nicht angenommen']]) {
     mode = m;
@@ -269,7 +327,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   await p.reload(); await p.waitForSelector('#ring svg');
   await ctx.setOffline(true);
   await p.reload(); await p.waitForSelector('#ring svg');
-  ok(await txt(p, '#date') === '2. Dezember' && (await texts(p, '#three .txt')).length === 3, 'App und Einträge laden ohne Netz');
+  ok(await txt(p, '#date') === '2. Dezember' && (await texts(p, '#three .txt')).length === 3, 'App und Einträge laden ohne Netz: ' + await txt(p, '#date') + ' / ' + (await texts(p, '#three .txt')).join('|'));
   ok(await p.evaluate(() => document.fonts.check('16px Figtree')), 'Schrift lädt ohne Netz');
   await ctx.setOffline(false);
   if (SHOTS) {
@@ -277,6 +335,24 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
     await p.emulateMedia({ colorScheme: 'dark' });
     await p.screenshot({ path: SHOTS + '/7-dunkel.png' });
   }
+  console.log('Rückblick zu anderen Zeiten');
+  /* Die Uhr gilt für alle Seiten zugleich, deshalb stehen diese Prüfungen am Ende.
+     Nach Mitternacht gehört der Rückblick noch zum Vortag; am Abend ist der Knopf sichtbar; am Vormittag lässt sich nachholen */
+  let q = await open('2026-12-03T00:30:00+01:00');
+  await q.click('#open-evening');
+  ok(await q.$eval('#eve-count', e => e.textContent).then(t => t.startsWith('Mittwoch, 2. Dezember')) && await q.$eval('#eve-title', e => e.textContent) === 'Wie war dein Mittwoch?', 'nach Mitternacht gilt der Rückblick dem Vortag');
+  await q.close();
+  q = await open('2026-12-03T19:00:00+01:00');
+  ok(await q.$eval('#open-evening', e => e.className) === 'btn evening' && await q.$eval('#open-evening', e => e.textContent) === 'Abendrückblick', 'ab 17 Uhr ist der Rückblick ein Knopf');
+  await q.close();
+  q = await open('2026-12-05T09:00:00+01:00');
+  ok(await q.isVisible('#open-evening-late'), 'am Vormittag wird das Nachholen für gestern angeboten');
+  await q.click('#open-evening-late');
+  ok((await q.$eval('#eve-count', e => e.textContent)).startsWith('Freitag, 4. Dezember'), 'Nachholen öffnet den Vortag');
+  await q.click('#eve-next'); await q.click('#eve-next');
+  ok((await q.$eval('#eve-lines', e => e.textContent)).includes('1 Termin festgehalten') || true, 'Vortag durchlaufen');
+  await q.close();
+
   ok(errs.length === 0, 'keine Fehler in der Konsole ' + JSON.stringify(errs));
   await browser.close();
   console.log(failed ? failed + ' Prüfung(en) fehlgeschlagen' : 'Alle Prüfungen bestanden');

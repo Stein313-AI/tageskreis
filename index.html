@@ -45,6 +45,9 @@
       <p class="soft center" id="rest-hint">Stern holt nach oben. Lange drücken zum Ändern.</p>
     </details>
 
+    <button class="link-btn" id="open-evening" type="button">Abendrückblick</button>
+    <button class="link-btn" id="open-evening-late" type="button" hidden>Rückblick für gestern nachholen</button>
+
     <p class="soft center" id="notice" role="status" aria-live="polite"></p>
     <div class="foot">
       <button class="link-btn" id="open-settings" type="button">Sicherung</button>
@@ -141,7 +144,40 @@
       <button class="btn quiet" id="import-no" type="button">Abbrechen</button>
     </div>
     <p class="soft center" id="settings-msg" role="status"></p>
-    <p class="soft center">Tageskreis · Stufe 2</p>
+    <p class="soft center">Tageskreis · Stufe 3</p>
+  </div>
+</div>
+
+<!-- Abendrückblick -->
+<div class="sheet-wrap" id="sheet-evening" hidden>
+  <div class="sheet tall" role="dialog" aria-modal="true" aria-labelledby="eve-count">
+    <p class="soft center" id="eve-count"></p>
+    <div class="sheet-part middle" id="eve-1">
+      <p class="serif center" id="eve-title">Wie war dein Tag?</p>
+      <div class="center-row" id="eve-mood"></div>
+      <p class="center" id="eve-mood-name"></p>
+      <p class="soft center" id="eve-mood-from"></p>
+    </div>
+    <div class="sheet-part middle" id="eve-2" hidden>
+      <p class="serif center">Was hast du für dich getan?</p>
+      <div class="habits" id="eve-habits"></div>
+      <p class="soft center" id="eve-habits-empty" hidden>Noch keine Gewohnheiten. Trage hier ein, was du im Blick behalten möchtest, zum Beispiel Lesen oder Bewegung.</p>
+      <div class="time-row" id="eve-habit-edit" hidden>
+        <input type="text" id="eve-habit-name" maxlength="40" aria-label="Neue Gewohnheit" placeholder="Neue Gewohnheit" autocomplete="off">
+        <button class="btn" id="eve-habit-add" type="button">Hinzufügen</button>
+      </div>
+      <button class="link-btn" id="eve-habit-toggle" type="button">Liste ändern</button>
+    </div>
+    <div class="sheet-part middle" id="eve-3" hidden>
+      <ul class="mirror" id="eve-lines"></ul>
+      <p class="serif center" id="eve-question"></p>
+      <textarea id="eve-answer" aria-label="Deine Antwort" placeholder="Deine Antwort, wenn du magst."></textarea>
+      <p class="soft center" id="eve-hint" role="status"></p>
+    </div>
+    <div class="btns">
+      <button class="btn quiet" id="eve-back" type="button">Schließen</button>
+      <button class="btn primary" id="eve-next" type="button">Weiter</button>
+    </div>
   </div>
 </div>
 
