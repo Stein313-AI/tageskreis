@@ -410,6 +410,11 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   ok(await q.isVisible('#sheet-days'), 'Zurück führt zur Liste');
   await q.click('#sheet-days [data-close]:visible');
   ok(!(await q.isVisible('.sheet-wrap:not([hidden])')), 'Schließen führt zur Tagesseite');
+  const order = await q.evaluate(() => window.TK.inDayOrder([
+    { type: 'event', time: 840, text: 'a' }, { type: 'note', text: 'n' }, { type: 'event', text: 'ohne Zeit' },
+    { type: 'event', time: 540, text: 'b' }, { type: 'task', text: 't' }, { type: 'event', time: 540, text: 'c' }
+  ]).map(e => e.text).join(','));
+  ok(order === 'b,n,ohne Zeit,c,t,a', 'Nachträglich diktierte Termine stehen nach der Uhrzeit: ' + order);
   await q.close();
 
   ok(errs.length === 0, 'keine Fehler in der Konsole ' + JSON.stringify(errs));

@@ -5,7 +5,7 @@
   "use strict";
 
   var KEY = "tageskreis.v1";
-  var VERSION = "7"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
+  var VERSION = "8"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
   var NS = "http://www.w3.org/2000/svg";
   var WD = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
   var MO = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -415,7 +415,7 @@
   /* Der Tag als Text für Claude: nur die Einträge dieses einen Tages und die Angaben aus dem Rückblick. */
   function dayText(key, ev) {
     var d = parseKey(key), out = [WD[d.getDay()] + ", " + d.getDate() + ". " + MO[d.getMonth()] + " " + d.getFullYear(), ""];
-    dayOf(key).entries.forEach(function (e) {
+    inDayOrder(dayOf(key).entries).forEach(function (e) {
       if (e.type === "task" && (e.status === "moved" || e.status === "dropped")) return;
       var head = TYPES[e.type].name;
       if (e.type === "task") head += e.status === "done" ? " (erledigt)" : " (offen)";
@@ -510,6 +510,13 @@
     return dayOf(todayKey).entries.filter(function (e) { return e.type === "event"; }).sort(function (a, b) {
       var x = a.time == null ? -1 : a.time, y = b.time == null ? -1 : b.time; return x - y;
     });
+  }
+  /* Termine mit Uhrzeit stehen nach der Uhrzeit, auch wenn sie später diktiert wurden. Alles andere behält seinen Platz. */
+  function inDayOrder(entries) {
+    var timed = entries.filter(function (e) { return e.type === "event" && e.time != null; })
+      .map(function (e, i) { return { e: e, i: i }; })
+      .sort(function (a, b) { return a.e.time - b.e.time || a.i - b.i; }), n = 0;
+    return entries.map(function (e) { return e.type === "event" && e.time != null ? timed[n++].e : e; });
   }
   var RING_SPAN = (DAY_END - DAY_START) * 60;
   function ringAng(min) { return (135 + Math.max(0, Math.min(1, (min - DAY_START * 60) / RING_SPAN)) * 270) * Math.PI / 180; }
@@ -790,7 +797,7 @@
     $("day-back").hidden = dayView.review;
     var list = $("day-entries"); list.textContent = ""; list.hidden = dayView.review || !day.entries.length;
     if (dayView.review) return;
-    day.entries.forEach(function (e) {
+    inDayOrder(day.entries).forEach(function (e) {
       var li = el("li", "row wide"), b = el("button", "row-main"); b.type = "button";
       var sym = TYPES[e.type].sym;
       if (e.type === "task") { sym = e.status === "done" ? "×" : e.status === "moved" ? ">" : "•"; if (e.status === "done" || e.status === "dropped") li.classList.add("done"); }
@@ -1456,7 +1463,7 @@
   }
 
   /* Für Tests erreichbar, ohne die App zu verändern. */
-  window.TK = { classify: classify, parseTime: parseTime, parseDay: parseDay, splitSentences: splitSentences, normalizeStore: normalizeStore, keyOf: keyOf, fromClaude: fromClaude };
+  window.TK = { classify: classify, parseTime: parseTime, parseDay: parseDay, splitSentences: splitSentences, normalizeStore: normalizeStore, keyOf: keyOf, fromClaude: fromClaude, inDayOrder: inDayOrder };
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();
