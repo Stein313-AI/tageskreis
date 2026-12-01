@@ -19,6 +19,9 @@
 <div class="page">
   <main class="view" id="view-heute">
     <header class="head">
+      <button class="more" id="open-more" type="button" aria-label="Einstellungen" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>
+      </button>
       <span class="eyebrow" id="weekday"></span>
       <h1 id="date"></h1>
     </header>
@@ -51,8 +54,6 @@
     <p class="soft center" id="notice" role="status" aria-live="polite"></p>
     <div class="foot">
       <button class="link-btn" id="open-days" type="button" hidden>Frühere Tage</button>
-      <button class="link-btn" id="open-settings" type="button">Sicherung</button>
-      <button class="link-btn" id="open-ai" type="button">Claude einrichten</button>
     </div>
   </main>
 </div>
@@ -62,6 +63,18 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
   </button>
 </nav>
+
+<!-- Einstellungen: Sicherung und Claude liegen hier, damit die Tagesseite ruhig bleibt -->
+<div class="sheet-wrap" id="sheet-more" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="more-title">
+    <p class="serif center" id="more-title">Einstellungen</p>
+    <div class="choices">
+      <button class="btn" id="open-settings" type="button">Sicherung</button>
+      <button class="btn" id="open-ai" type="button">Claude einrichten</button>
+      <button class="btn quiet" data-close type="button">Schließen</button>
+    </div>
+  </div>
+</div>
 
 <!-- Neuer Eintrag -->
 <div class="sheet-wrap" id="sheet-entry" hidden>

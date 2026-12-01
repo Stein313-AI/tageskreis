@@ -87,7 +87,15 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   ok((await texts(p, '#three .txt')).length === 2, 'mitgenommene Aufgabe steht bei heute');
 
   console.log('Sicherung');
-  await p.click('#open-settings');
+  /* Sicherung und Claude liegen hinter den drei Punkten, nicht mehr offen auf der Tagesseite */
+  ok(!(await p.isVisible('#open-settings')) && !(await p.isVisible('#open-ai')) && await p.isVisible('#open-more'), 'Sicherung und Claude stehen nicht mehr auf der Tagesseite');
+  await p.click('#open-more');
+  ok(await p.isVisible('#sheet-more') && await p.isVisible('#open-settings') && await p.isVisible('#open-ai'), 'die drei Punkte öffnen die Einstellungen');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/24-einstellungen.png' });
+  await p.click('#sheet-more [data-close]');
+  /* Eine fremde App unter derselben Adresse: Ihr Zwischenspeicher bleibt beim Start von Tageskreis unberührt */
+  await p.evaluate(() => caches.open('andere-app-v1').then(c => c.put('/andere/', new Response('x'))));
+  await p.click('#open-more'); await p.click('#open-settings');
   if (SHOTS) await p.screenshot({ path: SHOTS + '/5-sicherung.png' });
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#backup-export')]);
   const file = require('path').join(require('os').tmpdir(), 'tageskreis-test-sicherung.json');
@@ -113,7 +121,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   /* Feste Sicherungsdatei: Die Dateiauswahl des Geräts ist hier durch eine Datei im Browser-Speicher nachgestellt */
   await p.evaluate(() => { window.showSaveFilePicker = async () => (await navigator.storage.getDirectory()).getFileHandle('tageskreis-sicherung.json', { create: true }); });
   const fixedFile = () => p.evaluate(async () => JSON.parse(await (await (await (await navigator.storage.getDirectory()).getFileHandle('tageskreis-sicherung.json')).getFile()).text()));
-  await p.click('#sheet-settings [data-close]:visible'); await p.click('#open-settings');
+  await p.click('#sheet-settings [data-close]:visible'); await p.click('#open-more'); await p.click('#open-settings');
   ok(await txt(p, '#backup-fixed') === 'Feste Sicherungsdatei wählen' && !(await p.isVisible('#backup-where')), 'feste Datei wird angeboten');
   await p.click('#backup-fixed');
   ok((await waitText(p, '#settings-msg', 'Gesichert in')).includes('tageskreis-sicherung.json') && await p.isVisible('#backup-where'), 'feste Datei gewählt und gleich gesichert');
@@ -127,7 +135,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   if (SHOTS) await p.screenshot({ path: SHOTS + '/20-feste-datei.png' });
   await p.reload(); await p.waitForSelector('#ring svg');
   await p.evaluate(() => { window.showSaveFilePicker = async () => { throw new Error('darf nicht noch einmal gefragt werden'); }; });
-  await p.click('#open-settings');
+  await p.click('#open-more'); await p.click('#open-settings');
   ok(await txt(p, '#backup-fixed') === 'Feste Datei lösen' && (await txt(p, '#backup-where')).includes('tageskreis-sicherung.json'), 'die Wahl bleibt nach neuem Laden erhalten');
 
   /* Kennwortschutz: Die Sicherung wird verschlüsselt. Das Kennwort braucht es nur beim Einlesen auf einem anderen Gerät */
@@ -147,7 +155,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   ok(await p.inputValue('#lock-pass') === '' && (await txt(p, '#backup-where')).includes('verschlüsselt'), 'Felder geleert, Hinweis auf den Schutz');
   if (SHOTS) await p.screenshot({ path: SHOTS + '/23-kennwort-gesetzt.png' });
   await p.reload(); await p.waitForSelector('#ring svg');
-  await p.click('#open-settings');
+  await p.click('#open-more'); await p.click('#open-settings');
   ok(await txt(p, '#backup-lock') === 'Kennwortschutz aufheben', 'der Schutz bleibt nach neuem Laden erhalten');
   await p.click('#backup-export');
   await waitText(p, '#settings-msg', 'Gesichert in tageskreis-sicherung.json.');
@@ -225,7 +233,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
 
   await p.goto(URL_); await p.waitForSelector('#ring svg');
   ok(await txt(p, '#open-ai') === 'Claude einrichten', 'ohne Schlüssel heißt der Verweis Claude einrichten');
-  await p.click('#open-ai');
+  await p.click('#open-more'); await p.click('#open-ai');
   if (SHOTS) await p.screenshot({ path: SHOTS + '/8-claude-leer.png' });
   await p.fill('#ai-key', 'zu kurz'); await p.click('#ai-save');
   ok((await txt(p, '#ai-msg')).includes('vollständigen Schlüssel') && calls.length === 0, 'zu kurzer Schlüssel wird nicht abgeschickt');
@@ -246,7 +254,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   await p.click('#sheet-ai [data-close]:visible');
   ok(await txt(p, '#open-ai') === 'Claude', 'mit Schlüssel heißt der Verweis Claude');
   await p.reload(); await p.waitForSelector('#ring svg');
-  await p.click('#open-ai'); await p.click('#ai-check');
+  await p.click('#open-more'); await p.click('#open-ai'); await p.click('#ai-check');
   ok((await waitMsg('#ai-msg', 'Verbindung steht')).includes('Verbindung steht') && calls[calls.length - 1].headers['x-api-key'] === TEST_KEY, 'nach neuem Laden öffnet die App den Schlüssel wieder');
   await p.click('#sheet-ai [data-close]:visible');
 
@@ -399,13 +407,13 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   mode = 'ok';
 
   /* Der Schlüssel bleibt aus Sicherung und Einträgen heraus */
-  await p.click('#open-settings');
+  await p.click('#open-more'); await p.click('#open-settings');
   const [dl2] = await Promise.all([p.waitForEvent('download'), p.click('#backup-export')]);
   await dl2.saveAs(file);
   ok(!fs.readFileSync(file, 'utf8').includes(TEST_KEY), 'Sicherung enthält den Schlüssel nicht');
   ok(!(await p.evaluate(() => localStorage.getItem('tageskreis.v1'))).includes(TEST_KEY), 'Einträge enthalten den Schlüssel nicht');
   await p.click('#sheet-settings [data-close]:visible');
-  await p.click('#open-ai'); await p.click('#ai-check');
+  await p.click('#open-more'); await p.click('#open-ai'); await p.click('#ai-check');
   ok((await waitMsg('#ai-msg', 'Verbindung steht')).includes('Verbindung steht'), 'Verbindung prüfen');
   await p.click('#ai-remove'); await p.click('#ai-remove');
   ok(await p.evaluate(() => localStorage.getItem('tageskreis.schluessel')) === null && await p.isVisible('#ai-new'), 'Schlüssel entfernt nach zweitem Tipp');
@@ -415,7 +423,7 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   await p.reload(); await p.waitForSelector('#ring svg');
   let mig = ''; for (let i = 0; i < 60 && !mig.startsWith('v2.'); i++) { await new Promise(r => setTimeout(r, 50)); mig = await p.evaluate(() => localStorage.getItem('tageskreis.schluessel')); }
   ok(mig.startsWith('v2.') && !mig.includes(TEST_KEY), 'ein offen abgelegter Schlüssel wird beim Start verschlüsselt');
-  await p.click('#open-ai'); await p.click('#ai-check');
+  await p.click('#open-more'); await p.click('#open-ai'); await p.click('#ai-check');
   ok((await waitMsg('#ai-msg', 'Verbindung steht')).includes('Verbindung steht') && calls[calls.length - 1].headers['x-api-key'] === TEST_KEY, 'und er funktioniert danach weiter');
   /* Fehlt der Geräteschlüssel, lässt sich nichts mehr öffnen: Die App sagt es und bittet um einen neuen Eintrag */
   await p.evaluate(() => new Promise(res => { const o = indexedDB.open('tageskreis', 1); o.onsuccess = () => { const tx = o.result.transaction('kv', 'readwrite'); tx.objectStore('kv').delete('geraet'); tx.oncomplete = () => { o.result.close(); res(); }; }; }));
@@ -425,7 +433,12 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   fs.unlinkSync(file);
 
   console.log('Ohne Internet');
-  await p.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  /* Den Helfer im Hintergrund neu einrichten lassen, damit sein Aufräumen wirklich mit dem fremden Zwischenspeicher läuft */
+  await p.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); if (r) await r.unregister(); await caches.open('tageskreis-v0').then(c => c.put('/alt/', new Response('x'))); });
+  await p.reload(); await p.waitForSelector('#ring svg');
+  await p.evaluate(() => navigator.serviceWorker.ready.then(r => new Promise(res => { const w = r.active; if (w.state === 'activated') res(); else w.addEventListener('statechange', () => { if (w.state === 'activated') res(); }); })));
+  const names = await p.evaluate(() => caches.keys());
+  ok(names.includes('andere-app-v1') && names.filter(n => n.startsWith('tageskreis-')).length === 1, 'fremder Zwischenspeicher bleibt, eigener ist genau einer: ' + names.join());
   await p.reload(); await p.waitForSelector('#ring svg');
   await ctx.setOffline(true);
   await p.reload(); await p.waitForSelector('#ring svg');

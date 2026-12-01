@@ -5,7 +5,7 @@
   "use strict";
 
   var KEY = "tageskreis.v1";
-  var VERSION = "9"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
+  var VERSION = "10"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
   var NS = "http://www.w3.org/2000/svg";
   var WD = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
   var MO = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -1560,6 +1560,7 @@
     $("carry-btn").addEventListener("click", openCarry);
     $("carry-keep").addEventListener("click", function () { decideCarry(true); });
     $("carry-drop").addEventListener("click", function () { decideCarry(false); });
+    $("open-more").addEventListener("click", function () { openSheet("sheet-more"); });
     $("open-settings").addEventListener("click", openSettings);
     $("open-ai").addEventListener("click", openAi);
     $("open-evening").addEventListener("click", function () {

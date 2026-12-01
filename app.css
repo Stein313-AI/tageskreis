@@ -45,7 +45,11 @@ p { margin: 0; }
   padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px));
 }
 .view { display: flex; flex-direction: column; gap: 2.25rem; }
-.head { display: flex; flex-direction: column; gap: 0.15rem; text-align: center; }
+.head { display: flex; flex-direction: column; gap: 0.15rem; text-align: center; position: relative; }
+/* Drei kleine Punkte in der Ecke: der feste Platz für Sicherung und Claude */
+.more { position: absolute; top: -0.9rem; right: -0.75rem; width: 2.75rem; height: 2.75rem; display: grid; place-items: center; background: none; border: 0; padding: 0; color: var(--muted); opacity: 0.7; }
+.more svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }
+.sheet .head .more { display: none; }
 .eyebrow { font-size: 0.8rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 h1 { font-family: var(--display); font-weight: 400; font-size: 2.4rem; line-height: 1.05; margin: 0; }
 .soft { color: var(--muted); font-size: 0.9rem; }

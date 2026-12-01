@@ -1,5 +1,5 @@
 /* Tageskreis: hält die App ohne Internet nutzbar. Speichert nur die Dateien der App, keine Einträge. */
-var CACHE = "tageskreis-v9";
+var CACHE = "tageskreis-v10";
 var FILES = [
   "./", "index.html", "app.css", "app.js", "manifest.webmanifest",
   "fonts/fonts.css",
@@ -19,7 +19,8 @@ self.addEventListener("install", function (e) {
 });
 self.addEventListener("activate", function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    /* Nur die eigenen alten Fassungen löschen. Unter derselben Adresse können weitere Apps liegen, deren Speicher bleibt unberührt. */
+    return Promise.all(keys.filter(function (k) { return k.indexOf("tageskreis-") === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
 /* Erst das Netz fragen, damit neue Fassungen sofort ankommen. Ohne Netz kommt die gespeicherte Fassung. */
