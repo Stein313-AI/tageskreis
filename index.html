@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tageskreis</title>
+<meta name="description" content="Ein ruhiges Bullet Journal für den Tag.">
+<meta name="theme-color" content="#f3f4f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#14191a" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<!-- APP:BEGIN -->
+<div class="page">
+  <main class="view" id="view-heute">
+    <header class="head">
+      <span class="eyebrow" id="weekday"></span>
+      <h1 id="date"></h1>
+    </header>
+
+    <div>
+      <button class="ring-btn" id="ring-btn" type="button" aria-expanded="false" aria-controls="events-box">
+        <span id="ring"></span>
+        <span class="soft" id="ring-count"></span>
+      </button>
+      <div id="events-box" hidden>
+        <ul class="list" id="events"></ul>
+        <p class="soft center" id="events-empty" hidden>Keine Termine heute.</p>
+      </div>
+    </div>
+
+    <button class="link-btn" id="carry-btn" type="button" hidden></button>
+
+    <p class="serif center quiet-serif" id="empty" hidden>Was ist heute wichtig?</p>
+    <ul class="list three" id="three" aria-label="Die drei wichtigsten Dinge heute"></ul>
+
+    <details id="rest-box" hidden>
+      <summary id="rest-summary"></summary>
+      <ul class="list" id="rest"></ul>
+      <p class="soft center" id="rest-hint">Stern holt nach oben. Lange drücken zum Ändern.</p>
+    </details>
+
+    <p class="soft center" id="notice" role="status" aria-live="polite"></p>
+    <button class="link-btn" id="open-settings" type="button">Sicherung</button>
+  </main>
+</div>
+
+<nav class="bar" aria-label="Neuer Eintrag">
+  <button class="add" id="open-entry" type="button" aria-label="Neuer Eintrag">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+</nav>
+
+<!-- Neuer Eintrag -->
+<div class="sheet-wrap" id="sheet-entry" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="entry-title">
+    <div class="sheet-part" id="entry-step-1">
+      <p class="serif center" id="entry-title">Was geht dir durch den Kopf?</p>
+      <textarea id="entry-text" placeholder="Tippe hier oder nutze das Mikrofon deiner Tastatur."></textarea>
+      <div class="btns">
+        <button class="btn quiet" data-close type="button">Schließen</button>
+        <button class="btn primary" id="entry-sort" type="button">Einordnen</button>
+      </div>
+    </div>
+    <div class="sheet-part" id="entry-step-2" hidden>
+      <ul class="sorted" id="sorted"></ul>
+      <p class="soft center">Tippe auf die Art, um sie zu ändern.</p>
+      <div class="btns">
+        <button class="btn quiet" id="entry-back" type="button">Zurück</button>
+        <button class="btn primary" id="entry-accept" type="button">Übernehmen</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Eintrag ändern -->
+<div class="sheet-wrap" id="sheet-edit" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="edit-title">
+    <p class="serif center" id="edit-title">Eintrag ändern</p>
+    <textarea id="edit-text" aria-label="Text"></textarea>
+    <div class="types" id="edit-types" role="group" aria-label="Art"></div>
+    <label class="time-row" id="edit-time-row" hidden>
+      <span>Uhrzeit</span>
+      <input type="time" id="edit-time">
+    </label>
+    <div class="btns">
+      <button class="btn quiet" id="edit-delete" type="button">Löschen</button>
+      <button class="btn quiet" data-close type="button">Abbrechen</button>
+      <button class="btn primary" id="edit-save" type="button">Speichern</button>
+    </div>
+  </div>
+</div>
+
+<!-- Offen von früher -->
+<div class="sheet-wrap" id="sheet-carry" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="carry-text">
+    <p class="soft center" id="carry-count"></p>
+    <p class="serif center" id="carry-text"></p>
+    <p class="soft center" id="carry-from"></p>
+    <div class="choices">
+      <button class="btn" id="carry-keep" type="button">Mitnehmen</button>
+      <button class="btn" id="carry-drop" type="button">Streichen</button>
+      <button class="btn quiet" data-close type="button">Später entscheiden</button>
+    </div>
+  </div>
+</div>
+
+<!-- Sicherung -->
+<div class="sheet-wrap" id="sheet-settings" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <p class="serif center" id="settings-title">Sicherung</p>
+    <p class="center" id="settings-info"></p>
+    <div class="choices" id="settings-actions">
+      <button class="btn" id="backup-export" type="button">Sicherung speichern</button>
+      <button class="btn" id="backup-import" type="button">Sicherung einlesen</button>
+      <input type="file" id="backup-file" accept="application/json,.json" hidden>
+      <button class="btn quiet" data-close type="button">Schließen</button>
+    </div>
+    <div class="choices" id="import-confirm" hidden>
+      <p class="center" id="import-info"></p>
+      <button class="btn primary" id="import-yes" type="button">Ersetzen</button>
+      <button class="btn quiet" id="import-no" type="button">Abbrechen</button>
+    </div>
+    <p class="soft center" id="settings-msg" role="status"></p>
+    <p class="soft center">Tageskreis · Stufe 1</p>
+  </div>
+</div>
+<!-- APP:END -->
+<script src="app.js"></script>
+<script>
+if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) {
+  window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+}
+</script>
+</body>
+</html>

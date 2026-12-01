@@ -1,0 +1,11 @@
+# Schlüssel und lokale Einstellungen gehören nie in die Ablage
+.env
+.env.*
+*.key
+*.pem
+secrets.*
+# Sicherungen mit persönlichen Einträgen
+tageskreis-sicherung-*.json
+# Arbeitsdateien
+node_modules/
+.DS_Store
