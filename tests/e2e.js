@@ -373,7 +373,9 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   await p.click('#eve-next');
   ok(await p.isVisible('#sheet-day') && !(await txt(p, '#day-habits')).includes('Lesen'), 'nach dem Ändern zurück beim Lesen, Änderung ist drin');
   await p.click('#sheet-day [data-close]:visible');
-  ok(!(await p.isVisible('#open-days')), 'ohne frühere Tage kein Verweis');
+  await p.click('#open-more');
+  ok(!(await p.isVisible('#open-days')) && await p.isVisible('#open-settings'), 'ohne frühere Tage kein Verweis im Menü');
+  await p.click('#sheet-more [data-close]');
 
   /* Wenn Claude ausfällt, ordnet die einfache Regel ein */
   for (const [m, part] of [['500', 'überlastet'], ['refusal', 'nicht eingeordnet'], ['kaputt', 'nicht lesbar'], ['401', 'nicht angenommen']]) {
@@ -477,7 +479,13 @@ function ok(cond, name) { if (cond) console.log('  ok   ' + name); else { failed
   ok(!(await q.isVisible('.sheet-wrap:not([hidden])')), 'Fertig schließt den nachgeholten Rückblick');
 
   console.log('Frühere Tage');
-  ok(await q.isVisible('#open-days'), 'Verweis Frühere Tage erscheint');
+  ok(!(await q.isVisible('#open-days')) && await q.$('.foot') === null, 'Frühere Tage stehen nicht mehr auf der Tagesseite');
+  await q.click('#date');
+  ok(await q.isVisible('#sheet-days'), 'ein Tipp auf das Datum öffnet die früheren Tage');
+  await q.click('#sheet-days [data-close]');
+  await q.click('#open-more');
+  ok(await q.isVisible('#open-days'), 'Frühere Tage stehen im Menü');
+  if (SHOTS) await q.screenshot({ path: SHOTS + '/26-mehr.png' });
   await q.click('#open-days');
   const dayRows = await q.$$eval('#days-list .row-main', l => l.map(e => e.textContent + ':' + e.querySelectorAll('.mini i.on').length));
   ok(dayRows.join('|') === 'Freitag, 4. Dezember:0|Mittwoch, 2. Dezember:4', 'Liste, neueste zuerst, mit Stimmung: ' + dayRows.join('|'));

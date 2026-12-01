@@ -119,7 +119,8 @@ textarea {
 .field { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 0.7rem 1.1rem; text-align: center; }
 .time-row input[type="text"] { min-width: 0; width: 11rem; }
 .btn:disabled { opacity: 0.55; cursor: default; }
-.foot { display: flex; justify-content: center; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+/* Das Datum ist zugleich die Tür zu den früheren Tagen */
+.date-btn { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; }
 
 /* Stimmung: fünf Punkte, gefüllt bis zur gewählten Stufe */
 .dots { display: flex; gap: 0.15rem; margin: 0.2rem 0 0 -0.55rem; }
