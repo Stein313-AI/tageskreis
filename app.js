@@ -5,7 +5,7 @@
   "use strict";
 
   var KEY = "tageskreis.v1";
-  var VERSION = "8"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
+  var VERSION = "10"; /* steht unter Sicherung; bei jeder Veröffentlichung zusammen mit CACHE in sw.js hochzählen */
   var NS = "http://www.w3.org/2000/svg";
   var WD = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"];
   var MO = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -253,8 +253,63 @@
   }
 
   /* ---------- Claude ordnet ein ---------- */
-  function aiKey() { try { return localStorage.getItem(AI_KEY) || ""; } catch (e) { return ""; } }
-  function setAiKey(k) { try { if (k) localStorage.setItem(AI_KEY, k); else localStorage.removeItem(AI_KEY); return true; } catch (e) { return false; } }
+  /* Verschlüsseln auf dem Gerät, mit den Bordmitteln des Browsers. */
+  var subtle = window.crypto && window.crypto.subtle;
+  function canCrypt() { return !!(subtle && window.indexedDB && typeof TextEncoder === "function" && !window.TK_PREVIEW); }
+  function b64(buf) {
+    var b = new Uint8Array(buf), t = "";
+    for (var i = 0; i < b.length; i += 8192) t += String.fromCharCode.apply(null, b.subarray(i, i + 8192));
+    return btoa(t);
+  }
+  function unb64(str) { var t = atob(str), b = new Uint8Array(t.length); for (var i = 0; i < t.length; i++) b[i] = t.charCodeAt(i); return b; }
+  function seal(key, text) {
+    var iv = window.crypto.getRandomValues(new Uint8Array(12));
+    return subtle.encrypt({ name: "AES-GCM", iv: iv }, key, new TextEncoder().encode(text)).then(function (ct) { return { iv: b64(iv), data: b64(ct) }; });
+  }
+  function unseal(key, iv, data) {
+    return Promise.resolve().then(function () { return subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) }, key, unb64(data)); })
+      .then(function (buf) { return new TextDecoder().decode(buf); });
+  }
+
+  /* Der Schlüssel für Claude liegt nur verschlüsselt im Speicher. Öffnen kann ihn nur ein Geräteschlüssel,
+     den der Browser selbst verwahrt und nicht herausgibt. Lesbar ist er nur im Arbeitsspeicher, solange die App läuft. */
+  var aiPlain = "", aiLost = false, aiReady = Promise.resolve();
+  function aiKey() { return aiPlain; }
+  function aiStored() { try { return localStorage.getItem(AI_KEY) || ""; } catch (e) { return ""; } }
+  function hasAi() { return !!(aiPlain || aiStored()); }
+  function aiSealed() { return aiStored().indexOf("v2.") === 0; }
+  function deviceKey(create) {
+    return kv("readonly", function (st) { return st.get("geraet"); }).then(function (k) {
+      if (k || !create) return k || null;
+      return subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]).then(function (nk) {
+        return kv("readwrite", function (st) { return st.put(nk, "geraet"); }).then(function () { return nk; });
+      });
+    });
+  }
+  /* Gibt ein Versprechen zurück: true, wenn der Schlüssel abgelegt ist. */
+  function setAiKey(k) {
+    aiPlain = k || ""; aiLost = false;
+    function put(v) { try { localStorage.setItem(AI_KEY, v); return true; } catch (e) { aiPlain = ""; return false; } }
+    if (!k) { try { localStorage.removeItem(AI_KEY); } catch (e) {} return Promise.resolve(true); }
+    if (!canCrypt()) return Promise.resolve(put(k));
+    return deviceKey(true).then(function (dk) { return seal(dk, k); }).then(function (c) { return put("v2." + c.iv + "." + c.data); }, function () { return put(k); });
+  }
+  function loadAi() {
+    var raw = aiStored();
+    function lost() { try { localStorage.removeItem(AI_KEY); } catch (e) {} aiLost = true; }
+    if (!raw) return Promise.resolve();
+    if (raw.indexOf("v2.") !== 0) {
+      /* Aus einer älteren Fassung: lag noch offen im Speicher und wird jetzt verschlüsselt. */
+      aiPlain = raw;
+      return canCrypt() ? setAiKey(raw).then(function (ok) { if (!ok) aiPlain = raw; }, function () {}) : Promise.resolve();
+    }
+    if (!canCrypt()) return Promise.resolve();
+    var parts = raw.split(".");
+    return deviceKey(false).then(function (dk) {
+      if (!dk) { lost(); return; }
+      return unseal(dk, parts[1], parts[2]).then(function (k) { aiPlain = k; }, lost);
+    }, function () {});
+  }
 
   var AI_SYSTEM = [
     "Du ordnest diktierte Notizen für ein persönliches Bullet Journal ein.",
@@ -494,7 +549,7 @@
   var todayKey = keyOf(new Date());
   var pending = [];
   var editing = null; /* { key, id } */
-  var pendingImport = null;
+  var pendingImport = null, pendingLocked = null, pendingLock = null;
   var lastFocus = null;
   var noticeTimer = null;
 
@@ -710,7 +765,7 @@
       }
     }
     st.textContent = label;
-    $("open-ai").textContent = aiKey() ? "Claude" : "Claude einrichten";
+    $("open-ai").textContent = hasAi() ? "Claude" : "Claude einrichten";
     $("open-days").hidden = pastKeys().length === 0;
     renderEveningButtons();
     renderRing();
@@ -724,7 +779,7 @@
   }
   function closeSheets() {
     Array.prototype.forEach.call(document.querySelectorAll(".sheet-wrap"), function (w) { w.hidden = true; });
-    editing = null; pendingImport = null;
+    editing = null; pendingImport = null; pendingLocked = null; pendingLock = null;
     stopSorting(); stopAiCheck(); stopCoach();
     if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) {} }
     lastFocus = null;
@@ -863,7 +918,8 @@
     $("sorted-hint").textContent = hint;
     $("entry-step-1").hidden = true; $("entry-step-2").hidden = false;
   }
-  function sortEntry() {
+  function sortEntry() { aiReady.then(sortNow); }
+  function sortNow() {
     var raw = $("entry-text").value.trim();
     if (!raw) { $("entry-text").focus(); return; }
     var today = parseKey(todayKey), key = aiKey();
@@ -1037,10 +1093,15 @@
     if (!storageOk) info += " Achtung: Der Speicher dieses Browsers ist gesperrt, es wird nichts dauerhaft gespeichert.";
     $("settings-info").textContent = info;
     $("settings-actions").hidden = false; $("import-confirm").hidden = true;
-    var fx = $("backup-fixed"), where = $("backup-where");
-    fx.hidden = !canFixedFile(); where.hidden = !backupHandle;
+    $("lock-set").hidden = true; $("import-pass").hidden = true;
+    var fx = $("backup-fixed"), where = $("backup-where"), lk = $("backup-lock"), parts = [];
+    fx.hidden = !canFixedFile();
     fx.textContent = backupHandle ? "Feste Datei lösen" : "Feste Sicherungsdatei wählen";
-    if (backupHandle) where.textContent = "Jede Sicherung überschreibt die Datei " + backupHandle.name + ". Nach jedem Abendrückblick sichert die App von selbst, wenn sie darf.";
+    lk.hidden = !canCrypt(); lk.dataset.armed = "";
+    lk.textContent = backupLock ? "Kennwortschutz aufheben" : "Sicherung mit Kennwort schützen";
+    if (backupHandle) parts.push("Jede Sicherung überschreibt die Datei " + backupHandle.name + ". Nach jedem Abendrückblick sichert die App von selbst, wenn sie darf.");
+    if (backupLock) parts.push("Sicherungen sind mit deinem Kennwort verschlüsselt.");
+    where.hidden = !parts.length; where.textContent = parts.join(" ");
   }
 
   /* ---------- Feste Sicherungsdatei: eine Datei, die jedes Mal überschrieben wird ---------- */
@@ -1064,6 +1125,59 @@
     if (!canFixedFile()) return;
     kv("readonly", function (s) { return s.get("backupFile"); }).then(function (h) { backupHandle = h || null; }, function () { backupHandle = null; });
   }
+  /* ---------- Kennwortschutz der Sicherung ---------- */
+  /* Aus dem Kennwort entsteht einmal ein Schlüssel, den der Browser verwahrt. Das Kennwort selbst wird nie gespeichert.
+     Gebraucht wird es erst wieder, wenn eine Sicherung auf einem anderen oder geleerten Gerät eingelesen wird. */
+  var backupLock = null; /* { key, salt, iter } */
+  var KDF_ITER = 600000;
+  function deriveLock(pass, salt, iter) {
+    return subtle.importKey("raw", new TextEncoder().encode(pass), "PBKDF2", false, ["deriveKey"]).then(function (base) {
+      return subtle.deriveKey({ name: "PBKDF2", salt: salt, iterations: iter, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    }).then(function (key) { return { key: key, salt: salt, iter: iter }; });
+  }
+  function loadBackupLock() {
+    if (!canCrypt()) return;
+    kv("readonly", function (st) { return st.get("backupKey"); }).then(function (v) { backupLock = v && v.key && v.salt && v.iter ? v : null; }, function () { backupLock = null; });
+  }
+  /* Der Inhalt der Sicherungsdatei. Ist ein Kennwort gesetzt, wird nie unverschlüsselt geschrieben. */
+  function backupData(stamp) {
+    var text = backupText(stamp), lock = backupLock;
+    if (!lock) return Promise.resolve(text);
+    return seal(lock.key, text).then(function (c) {
+      return JSON.stringify({ tageskreis: "sicherung", verschluesselt: 1, verfahren: "PBKDF2-SHA256, AES-256-GCM", iter: lock.iter, salt: b64(lock.salt), iv: c.iv, daten: c.data }, null, 1);
+    });
+  }
+  function toggleLock() {
+    var b = $("backup-lock"), msg = $("settings-msg");
+    if (backupLock) {
+      if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Wirklich aufheben"; return; }
+      backupLock = null;
+      kv("readwrite", function (st) { return st["delete"]("backupKey"); }).then(null, function () {});
+      renderSettings(); msg.textContent = "Aufgehoben. Neue Sicherungen kann wieder jeder lesen, der die Datei hat.";
+      return;
+    }
+    $("lock-pass").value = ""; $("lock-pass2").value = "";
+    $("settings-actions").hidden = true; $("lock-set").hidden = false; msg.textContent = "";
+    $("lock-pass").focus();
+  }
+  function setLock() {
+    var a = $("lock-pass").value, b = $("lock-pass2").value, msg = $("settings-msg"), yes = $("lock-yes");
+    if (a.length < 8) { msg.textContent = "Das Kennwort braucht mindestens 8 Zeichen."; return; }
+    if (a !== b) { msg.textContent = "Die beiden Eingaben stimmen nicht überein."; return; }
+    msg.textContent = "Wird eingerichtet …"; yes.disabled = true;
+    deriveLock(a, window.crypto.getRandomValues(new Uint8Array(16)), KDF_ITER).then(function (lock) {
+      return kv("readwrite", function (st) { return st.put(lock, "backupKey"); }).then(function () { backupLock = lock; });
+    }).then(function () {
+      $("lock-pass").value = ""; $("lock-pass2").value = ""; yes.disabled = false;
+      renderSettings();
+      if (!backupHandle) { msg.textContent = "Geschützt. Ab jetzt ist jede neue Sicherung verschlüsselt. Ältere Dateien bei deinen Downloads sind es nicht, lösche sie am besten."; return; }
+      /* Die feste Datei gleich neu schreiben, damit dort nichts Lesbares liegen bleibt. */
+      msg.textContent = "Geschützt.";
+      return writeBackupFile(true).then(function () {
+        renderSettings(); renderToday(); msg.textContent = "Geschützt. Die Datei " + backupHandle.name + " ist jetzt verschlüsselt.";
+      }, function () { msg.textContent = "Geschützt. Tippe jetzt auf „Sicherung speichern“, damit die Datei verschlüsselt wird."; });
+    }, function () { yes.disabled = false; msg.textContent = "Der Schutz ließ sich auf diesem Gerät nicht einrichten."; });
+  }
   function backupText(stamp) {
     var copy = JSON.parse(JSON.stringify(store));
     copy.lastBackup = stamp;
@@ -1078,9 +1192,9 @@
       return p !== "granted" && mayAsk && h.requestPermission ? h.requestPermission(opt) : p;
     }).then(function (p) {
       if (p !== "granted") throw new Error("keine Erlaubnis");
-      return h.createWritable();
-    }).then(function (w) {
-      return w.write(backupText(stamp)).then(function () { return w.close(); });
+      return backupData(stamp);
+    }).then(function (text) {
+      return h.createWritable().then(function (w) { return w.write(text).then(function () { return w.close(); }); });
     }).then(function () { store.lastBackup = stamp; save(); });
   }
   function chooseBackupFile() {
@@ -1111,23 +1225,69 @@
       writeBackupFile(true).then(function () {
         renderSettings(); renderToday(); $("settings-msg").textContent = "Gesichert in " + backupHandle.name + ".";
       }, function () {
-        downloadBackup(); $("settings-msg").textContent = "Die feste Datei ließ sich gerade nicht schreiben. Die Sicherung liegt deshalb bei deinen Downloads.";
+        downloadBackup("Die feste Datei ließ sich gerade nicht schreiben. Die Sicherung liegt deshalb bei deinen Downloads.");
       });
       return;
     }
     downloadBackup();
   }
-  function downloadBackup() {
-    try {
-      var copy = { lastBackup: new Date().toISOString() };
-      var blob = new Blob([backupText(copy.lastBackup)], { type: "application/json" });
+  function downloadBackup(doneMsg) {
+    var stamp = new Date().toISOString();
+    backupData(stamp).then(function (text) {
+      var blob = new Blob([text], { type: "application/json" });
       var url = URL.createObjectURL(blob), a = document.createElement("a");
       a.href = url; a.download = "tageskreis-sicherung-" + keyOf(new Date()) + ".json";
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-      store.lastBackup = copy.lastBackup; save(); renderSettings(); renderToday();
-      $("settings-msg").textContent = "Sicherung gespeichert. Du findest sie bei deinen Downloads.";
-    } catch (e) { $("settings-msg").textContent = "Die Sicherung konnte nicht gespeichert werden."; }
+      store.lastBackup = stamp; save(); renderSettings(); renderToday();
+      $("settings-msg").textContent = doneMsg || "Sicherung gespeichert. Du findest sie bei deinen Downloads.";
+    }).then(null, function () { $("settings-msg").textContent = "Die Sicherung konnte nicht gespeichert werden."; });
+  }
+  /* Zeigt, was die Sicherung enthält, und fragt vor dem Ersetzen nach. */
+  function offerImport(obj) {
+    var parsed = null;
+    try { parsed = normalizeStore(obj); } catch (e) { parsed = null; }
+    if (!parsed) { $("settings-msg").textContent = "Das ist keine Tageskreis-Sicherung. Es wurde nichts geändert."; return false; }
+    pendingImport = parsed;
+    var n = 0, days = Object.keys(parsed.days).length;
+    Object.keys(parsed.days).forEach(function (k) { n += parsed.days[k].entries.length; });
+    $("import-info").textContent = "Die Sicherung enthält " + plural(n, "Eintrag", "Einträge") + " aus " + plural(days, "Tag", "Tagen") +
+      ". Sie ersetzt alles, was jetzt auf diesem Gerät gespeichert ist.";
+    $("settings-actions").hidden = true; $("import-pass").hidden = true; $("import-confirm").hidden = false; $("settings-msg").textContent = "";
+    return true;
+  }
+  /* Eine geschützte Sicherung: auf dem Gerät, das sie geschrieben hat, geht es ohne Kennwort, sonst wird danach gefragt. */
+  function openLocked(obj) {
+    var msg = $("settings-msg");
+    if (!canCrypt()) { msg.textContent = "Diese Sicherung ist geschützt. Dieser Browser kann sie nicht öffnen."; return; }
+    if (typeof obj.salt !== "string" || typeof obj.iv !== "string" || typeof obj.daten !== "string" || !(obj.iter >= 1000 && obj.iter <= 5000000)) {
+      msg.textContent = "Das ist keine Tageskreis-Sicherung. Es wurde nichts geändert."; return;
+    }
+    pendingLocked = obj; pendingLock = null;
+    var own = backupLock && b64(backupLock.salt) === obj.salt ? backupLock : null;
+    (own ? tryLocked(own) : Promise.reject(new Error("fremd"))).then(null, function () {
+      $("import-pass-field").value = "";
+      $("settings-actions").hidden = true; $("import-pass").hidden = false; msg.textContent = "";
+      $("import-pass-field").focus();
+    });
+  }
+  function tryLocked(lock) {
+    var obj = pendingLocked;
+    return unseal(lock.key, obj.iv, obj.daten).then(function (text) {
+      var data = null;
+      try { data = JSON.parse(text); } catch (e) { data = null; }
+      if (offerImport(data)) pendingLock = lock;
+      else { pendingLocked = null; $("import-pass").hidden = true; $("settings-actions").hidden = false; }
+    });
+  }
+  function submitImportPass() {
+    var pass = $("import-pass-field").value, obj = pendingLocked, msg = $("settings-msg"), yes = $("import-pass-yes");
+    if (!obj) return;
+    if (!pass) { $("import-pass-field").focus(); return; }
+    msg.textContent = "Wird geöffnet …"; yes.disabled = true;
+    Promise.resolve().then(function () { return deriveLock(pass, unb64(obj.salt), obj.iter); }).then(tryLocked).then(function () {
+      yes.disabled = false; $("import-pass-field").value = "";
+    }, function () { yes.disabled = false; msg.textContent = "Das Kennwort passt nicht, oder die Datei ist beschädigt."; });
   }
   function readImport(file) {
     if (!file) return;
@@ -1135,23 +1295,21 @@
     var r = new FileReader();
     r.onerror = function () { $("settings-msg").textContent = "Die Datei konnte nicht gelesen werden."; };
     r.onload = function () {
-      var parsed = null;
-      try { parsed = normalizeStore(JSON.parse(String(r.result))); } catch (e) { parsed = null; }
-      if (!parsed) { $("settings-msg").textContent = "Das ist keine Tageskreis-Sicherung. Es wurde nichts geändert."; return; }
-      pendingImport = parsed;
-      var n = 0, days = Object.keys(parsed.days).length;
-      Object.keys(parsed.days).forEach(function (k) { n += parsed.days[k].entries.length; });
-      $("import-info").textContent = "Die Sicherung enthält " + plural(n, "Eintrag", "Einträge") + " aus " + plural(days, "Tag", "Tagen") +
-        ". Sie ersetzt alles, was jetzt auf diesem Gerät gespeichert ist.";
-      $("settings-actions").hidden = true; $("import-confirm").hidden = false; $("settings-msg").textContent = "";
+      var obj = null;
+      try { obj = JSON.parse(String(r.result)); } catch (e) { obj = null; }
+      if (obj && typeof obj === "object" && obj.verschluesselt) openLocked(obj); else offerImport(obj);
     };
     r.readAsText(file);
   }
   function applyImport() {
     if (!pendingImport) return;
     store = pendingImport; pendingImport = null;
+    /* Wurde die Sicherung mit einem Kennwort geöffnet, bleiben auch die nächsten Sicherungen damit geschützt. */
+    var lock = pendingLock, adopted = !!lock && lock !== backupLock;
+    pendingLock = null; pendingLocked = null;
+    if (adopted) { backupLock = lock; kv("readwrite", function (st) { return st.put(lock, "backupKey"); }).then(null, function () {}); }
     save(); renderSettings(); renderToday();
-    $("settings-msg").textContent = "Sicherung eingelesen.";
+    $("settings-msg").textContent = adopted ? "Sicherung eingelesen. Neue Sicherungen bleiben mit demselben Kennwort geschützt." : "Sicherung eingelesen.";
   }
 
   /* ---------- Abendrückblick ---------- */
@@ -1166,8 +1324,11 @@
     var now = new Date(), h = now.getHours(), key = eveningKey();
     var done = !!(dayOf(key).evening && dayOf(key).evening.done);
     var b = $("open-evening");
-    b.textContent = done ? "Abendrückblick · fertig" : "Abendrückblick";
-    b.className = !done && (h >= 17 || h < 5) ? "btn evening" : "link-btn";
+    /* Nach dem Rückblick bleibt am Abend der Gruß stehen, bis um fünf Uhr der neue Tag beginnt. Antippen öffnet den Rückblick zum Lesen. */
+    var night = h >= 18 || h < 5;
+    b.textContent = done ? (night ? "Gute Nacht." : "Abendrückblick · fertig") : "Abendrückblick";
+    b.className = done ? (night ? "link-btn greeting" : "link-btn") : (h >= 17 || h < 5 ? "btn evening" : "link-btn");
+    if (done && night) b.setAttribute("aria-label", "Gute Nacht. Rückblick lesen"); else b.removeAttribute("aria-label");
     /* Am Vormittag lässt sich der Rückblick für gestern nachholen, wenn es dort Einträge gibt. */
     var yKey = keyOf(addDays(now, -1)), y = store.days[yKey];
     $("open-evening-late").hidden = !(h >= 5 && h < 12 && y && y.entries.length && !(y.evening && y.evening.done));
@@ -1297,8 +1458,7 @@
     keepAnswer();
     if (eve.step === 3 && dir > 0) {
       eveState().done = new Date().toISOString();
-      var hr = new Date().getHours();
-      save(); autoBackup(); finishSheet(); notice("Rückblick gespeichert." + (hr >= 18 || hr < 5 ? " Gute Nacht." : ""));
+      save(); autoBackup(); finishSheet(); notice("Rückblick gespeichert.");
       return;
     }
     if (eve.step === 1 && dir < 0) { save(); finishSheet(); return; }
@@ -1323,9 +1483,9 @@
     setAiBusy(false);
   }
   function renderAi(msg) {
-    var has = !!aiKey();
+    var has = hasAi();
     $("ai-info").textContent = has
-      ? "Claude ordnet dein Diktat ein. Dafür geht nur der Text, den du gerade diktierst, an Anthropic. Der Schlüssel liegt nur auf diesem Gerät und kommt in keine Sicherung."
+      ? "Claude ordnet dein Diktat ein. Dafür geht nur der Text, den du gerade diktierst, an Anthropic. Der Schlüssel liegt nur auf diesem Gerät" + (aiSealed() ? ", dort verschlüsselt," : "") + " und kommt in keine Sicherung."
       : "Mit einem eigenen Schlüssel ordnet Claude dein Diktat ein, auch Stimmung und Gewohnheiten. Dafür geht nur der Text, den du gerade diktierst, an Anthropic. Alles Gespeicherte bleibt auf diesem Gerät.";
     $("ai-new").hidden = has; $("ai-has").hidden = !has;
     var rm = $("ai-remove"); rm.textContent = "Schlüssel entfernen"; rm.classList.remove("warn"); rm.dataset.armed = "";
@@ -1342,15 +1502,17 @@
     setAiBusy(true);
     $("ai-msg").textContent = "Verbindung wird geprüft …";
     function keep() {
-      if (!isNew) return true;
-      var ok = setAiKey(key); $("ai-key").value = "";
-      return ok;
+      if (!isNew) return Promise.resolve(true);
+      $("ai-key").value = "";
+      return setAiKey(key);
     }
     askClaude("Morgen um neun Zahnarzt. Ich bin heute müde.", parseKey(todayKey), key, aiCtrl ? aiCtrl.signal : undefined).then(function () {
       if (run !== aiRun) return;
       stopAiCheck();
-      if (!keep()) { renderAi("Der Schlüssel konnte auf diesem Gerät nicht gespeichert werden."); return; }
-      renderAi("Verbindung steht. Claude ordnet ab jetzt dein Diktat ein."); renderToday();
+      keep().then(function (ok) {
+        if (!ok) { renderAi("Der Schlüssel konnte auf diesem Gerät nicht gespeichert werden."); return; }
+        renderAi("Verbindung steht. Claude ordnet ab jetzt dein Diktat ein."); renderToday();
+      });
     }, function (err) {
       if (run !== aiRun) return;
       stopAiCheck();
@@ -1360,13 +1522,15 @@
           : "Der Schlüssel wird nicht mehr angenommen. Entferne ihn und trage einen neuen ein.");
         return;
       }
-      if (!keep()) { renderAi("Der Schlüssel konnte auf diesem Gerät nicht gespeichert werden."); return; }
-      var soft = kind === "offline" || kind === "timeout" || kind === "busy";
-      var text = !isNew ? "Die Prüfung ist nicht gelungen. " + why
-        : soft ? "Der Schlüssel ist gespeichert, ließ sich aber gerade nicht prüfen. " + why
-        : "Der Schlüssel ist gespeichert, aber die Prüfung ist nicht gelungen. " + why;
-      if (!soft && err.detail) text += " Technische Meldung: " + err.detail;
-      renderAi(text); renderToday();
+      keep().then(function (ok) {
+        if (!ok) { renderAi("Der Schlüssel konnte auf diesem Gerät nicht gespeichert werden."); return; }
+        var soft = kind === "offline" || kind === "timeout" || kind === "busy";
+        var text = !isNew ? "Die Prüfung ist nicht gelungen. " + why
+          : soft ? "Der Schlüssel ist gespeichert, ließ sich aber gerade nicht prüfen. " + why
+          : "Der Schlüssel ist gespeichert, aber die Prüfung ist nicht gelungen. " + why;
+        if (!soft && err.detail) text += " Technische Meldung: " + err.detail;
+        renderAi(text); renderToday();
+      });
     });
   }
   function saveAi() {
@@ -1423,15 +1587,24 @@
     $("eve-answer").addEventListener("input", function () { keepAnswer(); save(); });
     $("ai-save").addEventListener("click", saveAi);
     $("ai-key").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); saveAi(); } });
-    $("ai-check").addEventListener("click", function () { checkAi(aiKey(), false); });
+    $("ai-check").addEventListener("click", function () { aiReady.then(function () { checkAi(aiKey(), false); }); });
     $("ai-remove").addEventListener("click", removeAi);
     $("backup-export").addEventListener("click", exportBackup);
     $("backup-fixed").addEventListener("click", chooseBackupFile);
-    loadBackupHandle();
+    $("backup-lock").addEventListener("click", toggleLock);
+    $("lock-yes").addEventListener("click", setLock);
+    $("lock-no").addEventListener("click", function () { $("lock-pass").value = ""; $("lock-pass2").value = ""; $("settings-msg").textContent = ""; renderSettings(); });
+    $("import-pass-yes").addEventListener("click", submitImportPass);
+    $("import-pass-no").addEventListener("click", function () { pendingLocked = null; $("import-pass-field").value = ""; $("settings-msg").textContent = ""; renderSettings(); });
+    loadBackupHandle(); loadBackupLock();
+    aiReady = loadAi().then(function () {
+      renderToday();
+      if (aiLost) notice("Der Schlüssel für Claude ließ sich nicht mehr öffnen. Trage ihn bitte neu ein.", true);
+    }, function () {});
     $("backup-import").addEventListener("click", function () { $("backup-file").value = ""; $("backup-file").click(); });
     $("backup-file").addEventListener("change", function () { readImport(this.files && this.files[0]); });
     $("import-yes").addEventListener("click", applyImport);
-    $("import-no").addEventListener("click", function () { pendingImport = null; renderSettings(); });
+    $("import-no").addEventListener("click", function () { pendingImport = null; pendingLocked = null; pendingLock = null; renderSettings(); });
 
     Array.prototype.forEach.call(document.querySelectorAll("[data-close]"), function (b) { b.addEventListener("click", dismiss); });
     Array.prototype.forEach.call(document.querySelectorAll(".sheet-wrap"), function (w) {

@@ -139,7 +139,21 @@
       <input type="file" id="backup-file" accept="application/json,.json" hidden>
       <p class="soft center" id="backup-where" hidden></p>
       <button class="link-btn" id="backup-fixed" type="button" hidden>Feste Sicherungsdatei wählen</button>
+      <button class="link-btn" id="backup-lock" type="button" hidden>Sicherung mit Kennwort schützen</button>
       <button class="btn quiet" data-close type="button">Schließen</button>
+    </div>
+    <div class="choices" id="lock-set" hidden>
+      <p class="center">Mit einem Kennwort wird jede Sicherung verschlüsselt. Du brauchst es nur, wenn du eine Sicherung auf einem anderen oder neu eingerichteten Gerät einliest. Ohne das Kennwort ist die Sicherung verloren, niemand kann es zurücksetzen. Mindestens 8 Zeichen.</p>
+      <input class="field" type="password" id="lock-pass" aria-label="Kennwort" placeholder="Kennwort" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input class="field" type="password" id="lock-pass2" aria-label="Kennwort wiederholen" placeholder="Kennwort wiederholen" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button class="btn primary" id="lock-yes" type="button">Schützen</button>
+      <button class="btn quiet" id="lock-no" type="button">Abbrechen</button>
+    </div>
+    <div class="choices" id="import-pass" hidden>
+      <p class="center">Diese Sicherung ist mit einem Kennwort geschützt.</p>
+      <input class="field" type="password" id="import-pass-field" aria-label="Kennwort der Sicherung" placeholder="Kennwort" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button class="btn primary" id="import-pass-yes" type="button">Öffnen</button>
+      <button class="btn quiet" id="import-pass-no" type="button">Abbrechen</button>
     </div>
     <div class="choices" id="import-confirm" hidden>
       <p class="center" id="import-info"></p>
